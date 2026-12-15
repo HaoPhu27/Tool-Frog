@@ -496,6 +496,91 @@
   .connection-art { position: absolute; left: 2px; bottom: 2px; width: 34%; height: 30%; object-fit: contain; z-index: 4; pointer-events: none; }
   .region-art.region-badge { inset: auto 2px 2px auto; width: 35%; height: 35%; z-index: 4; }
   .cell .lock-ico.ice-shell { inset: 2%; width: 96%; height: 96%; z-index: 3; opacity: .72; }
+
+  /* ── Board size: numeric width × height + one corner resizer ── */
+  .dims {
+    display: flex; align-items: center; gap: 4px;
+    padding: 3px 9px; border: 1px solid #2b3138; border-radius: 8px;
+    background: #0e1114; color: #9aa4ae; font-size: 11px;
+  }
+  .dims label { color: #7d8894; font-weight: 700; }
+  .dims input[type="number"] {
+    width: 52px; padding: 2px 4px; text-align: center;
+    border-radius: 5px; font-variant-numeric: tabular-nums;
+  }
+  .dims .x { color: #3a424b; }
+  .dims .dims-hint { color: #6f7a85; }
+  .dims.err input[type="number"] { border-color: var(--danger); }
+  /* Keep the whole board scrollable when the viewport is too small. */
+  #boardWrap { align-items: flex-start; justify-content: flex-start; }
+  .cell[data-drop] { cursor: default; }
+
+  #board { position: relative; }
+  .board-resize {
+    position: absolute; right: -5px; bottom: -5px; z-index: 6;
+    width: 20px; height: 20px; border-radius: 4px;
+    background:
+      linear-gradient(135deg, transparent 45%, #c7d3cf 46% 55%, transparent 56%),
+      linear-gradient(135deg, transparent 68%, #c7d3cf 69% 78%, transparent 79%),
+      #0b1216cc;
+    border: 1px solid #4b5a60;
+    cursor: nwse-resize; touch-action: none;
+    opacity: .75;
+  }
+  .board-resize:hover { opacity: 1; border-color: var(--lime); }
+  #board.resizing.resize-conflict { outline-color: #f48b89; }
+  #board.resizing .board-resize { opacity: 1; border-color: var(--lime); }
+  #board.resizing { outline: 2px dashed var(--lime); outline-offset: 4px; }
+  /* ── Elevator underground overview (right of the board) ── */
+  #ovSide {
+    flex: 0 0 auto; width: 268px; align-self: flex-start; margin: 0 auto 0 14px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  #ovSide[hidden] { display: none; }
+  #boardScroll { display: flex; flex: 0 0 auto; align-items: flex-start; margin-left: auto; }
+  #boardWrap:has(#ovSide[hidden]) #boardScroll { margin-right: auto; }
+  #boardScroll > #stageInner { flex: 0 0 auto; margin: 0 auto; }
+  .ov-hint { color: #7d8894; font-size: 11px; padding: 6px 8px; }
+  .ov-card { border: 1px solid #2b353d; border-radius: 10px; background: #151b20; overflow: hidden; }
+  .ov-head {
+    display: flex; align-items: center; gap: 6px; padding: 6px 8px; cursor: pointer;
+    background: #1b2329; border-bottom: 1px solid #2b353d; font-size: 11.5px;
+  }
+  .ov-head b { color: #cfe8ff; }
+  .ov-head .chip { margin-left: auto; }
+  .ov-card.active { border-color: #8ee04a; }
+  .ov-card.active .ov-head { background: #24321d; }
+  .ov-grid-wrap { padding: 8px; display: flex; justify-content: center; }
+  .ov-grid { display: grid; gap: 2px; }
+  .ov-cell {
+    position: relative; border-radius: 3px; border: 1px solid #3a4550;
+    background: #202730; display: flex; align-items: center; justify-content: center;
+  }
+  .ov-cell.floor { background: #2a3440; border-color: #4a5b6b; }
+  .ov-cell img { width: 82%; height: 82%; border-radius: 3px; pointer-events: none; }
+  .ov-cell.overflow { border: 2px dashed #ffd35c; background: #3a2f12; }
+  .ov-cell .ov-tag {
+    position: absolute; left: 1px; top: 0; font-size: 8px; color: #cbd5e1; pointer-events: none;
+  }
+  .ov-note { padding: 2px 8px 8px; font-size: 10.5px; color: var(--muted); }
+  .ov-note.err { color: #ffd35c; }
+
+  /* ── Food balance (2 foods per frog, per colour) ── */
+  .bal-row {
+    display: flex; align-items: center; gap: 5px; padding: 2px 0;
+    font-size: 11px; border-bottom: 1px dashed #22302e;
+  }
+  .bal-row:last-of-type { border-bottom: 0; }
+  .bal-color { width: 11px; height: 11px; border-radius: 3px; border: 1px solid #000a; flex: 0 0 auto; }
+  .bal-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #cbd5d0; }
+  .bal-nums { font-variant-numeric: tabular-nums; color: #e7f3e4; }
+  .bal-diff { min-width: 22px; text-align: right; font-variant-numeric: tabular-nums; }
+  .bal-row.ok .bal-diff { color: var(--lime); }
+  .bal-row.short .bal-diff, .bal-note.short { color: #ffd35c; }
+  .bal-row.over .bal-diff, .bal-note.over { color: var(--danger); }
+  .bal-src { font-size: 9.5px; margin-left: 2px; }
+  .bal-note { font-size: 10.5px; margin-top: 3px; }
+  .bal-foot { font-size: 10px; margin-top: 5px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -507,7 +592,6 @@
     </div>
     <div class="pills">
       <span class="pill">Level <b id="pLevelId">—</b></span>
-      <span class="pill">Grid <b id="pGrid">—</b></span>
       <span class="pill">Pieces <b id="pPieces">0</b></span>
     </div>
     <div class="spacer"></div>
@@ -548,6 +632,16 @@
           <span class="legend-item"><img id="legendWall" alt="" /><span><b>W</b> · Tường</span></span>
           <span class="legend-sep">|</span>
           <span class="legend-item"><img id="legendFood" alt="" /><span><b>F</b> · Thức ăn</span></span>
+          <span class="legend-sep">|</span>
+
+        </div>
+        <div class="spacer"></div>
+        <div id="boardDims" class="dims" hidden title="Board size — rows and columns are anchored at the top-left">
+          <label for="dimsCols">W</label>
+          <input id="dimsCols" type="number" inputmode="numeric" step="1" min="1" max="100" autocomplete="off" title="Columns (width)" />
+          <span class="x">×</span>
+          <label for="dimsRows">H</label>
+          <input id="dimsRows" type="number" inputmode="numeric" step="1" min="1" max="100" autocomplete="off" title="Rows (height)" />
         </div>
       </div>
       <div id="pickbar" class="pickbar hidden">
@@ -557,10 +651,13 @@
         <button id="btnPickDone" class="primary">✓ Done</button>
       </div>
       <div id="boardWrap">
-        <div id="stageInner">
-          <div id="exit"><span class="arrow">▲</span> LỐI RA</div>
-          <div id="board"></div>
+        <div id="boardScroll">
+          <div id="stageInner">
+            <div id="exit"><span class="arrow">▲</span> LỐI RA</div>
+            <div id="board"></div>
+          </div>
         </div>
+        <div id="ovSide" hidden aria-label="Elevator underground"></div>
       </div>
     </section>
 
@@ -1365,6 +1462,89 @@ function syncRawGrid(doc) {
   }
 }
 
+/* ── Board dimensions (top-left anchored) ───────────────────────── */
+
+const BOARD_MIN = 1;
+const BOARD_MAX = 100;
+
+function regionFootprint(obj) {
+  const cells = new Set();
+  const box = regionBox(obj);
+  if (box) for (let y = box.y; y < box.y + box.ay; y++)
+    for (let x = box.x; x < box.x + box.ax; x++) cells.add(`${x},${y}`);
+  for (const item of obj?.ListObjects || []) {
+    const c = Number(item && (item.Column ?? item.X));
+    const r = Number(item && (item.Order ?? item.Y));
+    if (Number.isFinite(c) && Number.isFinite(r)) cells.add(`${c},${r}`);
+  }
+  return cells;
+}
+
+/**
+ * What removing rows/columns past `rows × cols` (anchor top-left) would destroy.
+ * Returns human-readable reasons; an empty list means the shrink is safe.
+ */
+function resizeConflicts(doc, rows, cols) {
+  const { rows: curRows, cols: curCols } = gridSize(doc.grid);
+  if (cols >= curCols && rows >= curRows) return [];
+  const reasons = [];
+  const rawRows = doc.raw.DataMapTanks || [];
+  for (let r = rows; r < rawRows.length; r++) {
+    if (Object.keys(rawRows[r] || {}).some(key => key !== 'Values')) {
+      reasons.push(`Row ${r} contains additional level data.`);
+    }
+  }
+  const solid = new Map();
+  for (let r = 0; r < curRows; r++) {
+    for (let c = 0; c < (doc.grid[r] || []).length; c++) {
+      const v = doc.grid[r][c];
+      if (r < rows && c < cols) continue;
+      if (Number(v) === TYPE.Empty) continue;
+      const m = P.mechanic(v);
+      const kind = m === TYPE.Wall ? 'Wall' : TYPE_NAME[m] || 'value';
+      const key = `${kind} (${c},${r})`;
+      solid.set(key, true);
+    }
+  }
+  for (const key of solid.keys()) reasons.push(`${key} sits outside ${cols} × ${rows}.`);
+  const labels = { elevator: 'Elevator', curtain: 'Curtain', bigbox: 'BigBox' };
+  for (const [region, key] of Object.entries(REGION_KEYS)) {
+    for (const obj of doc.raw[key] || []) {
+      for (const cell of regionFootprint(obj)) {
+        const [c, r] = cell.split(',').map(Number);
+        if (c < cols && r < rows) continue;
+        reasons.push(`${labels[region]} #${obj.ID} covers (${c},${r}) outside ${cols} × ${rows}.`);
+        break;
+      }
+    }
+  }
+  return reasons;
+}
+
+/**
+ * Resizes the board, anchored at the top-left: existing (c, r) keep their
+ * index, new cells are `fill`, removed cells are dropped. Throws (inside the
+ * commit, so the snapshot restores everything) when the shrink is unsafe.
+ */
+function resizeBoard(doc, rows, cols, fill = TYPE.Empty) {
+  if (!Number.isSafeInteger(rows) || !Number.isSafeInteger(cols)) throw new Error('Width and height must be integers');
+  if (rows < BOARD_MIN || cols < BOARD_MIN) throw new Error(`The board needs at least ${BOARD_MIN} × ${BOARD_MIN} cells`);
+  if (rows > BOARD_MAX || cols > BOARD_MAX) throw new Error(`The board is limited to ${BOARD_MAX} × ${BOARD_MAX} cells`);
+  const { rows: curRows, cols: curCols } = gridSize(doc.grid);
+  if (rows === curRows && cols === curCols) return false;
+  const conflicts = resizeConflicts(doc, rows, cols);
+  if (conflicts.length) throw new Error(`Cannot shrink to ${cols} × ${rows}: ${conflicts[0]}`);
+  const next = [];
+  for (let r = 0; r < rows; r++) {
+    const src = doc.grid[r] || [];
+    const row = [];
+    for (let c = 0; c < cols; c++) row.push(c < src.length ? src[c] : fill);
+    next.push(row);
+  }
+  doc.grid = next;
+  return true;
+}
+
 /**
  * Cell ownership that a board edit must not violate:
  * - a BigBox owns its cells (they are Empty in the data), so nothing may sit there;
@@ -1395,7 +1575,7 @@ function verifyEdit(before, doc, opts = {}) {
   const labels = { bigbox: 'BigBox', elevator: 'Elevator floor', curtain: 'Curtain' };
   for (let r = 0; r < doc.grid.length; r++) {
     for (let c = 0; c < doc.grid[r].length; c++) {
-      const previous = before.grid[r][c];
+      const previous = before.grid[r]?.[c] ?? TYPE.Empty;
       const current = doc.grid[r][c];
       if (previous === current || opts.force) continue;
       // Regions that own the cell before or after the edit decide. Where the
@@ -2087,6 +2267,9 @@ const state = {
   drag: null,              // { source: 'palette'|'cell', tool?, from?, value?, img }
   pick: null,              // { group: 'connection'|'bombwall', index } while choosing cells
   record: null,            // panel override: { key, index } focused mechanic record
+  resize: null,            // { rows, cols, doc } live corner-drag preview; null when idle
+  dimsDraft: null,         // { cols: string, rows: string } numeric width/height being typed
+  overview: null,          // elevator ID opened in the underground overview
 };
 
 function doc() { return state.docs[state.active] || null; }
@@ -2193,10 +2376,13 @@ function endDrag() {
 
 function boardCellSize(d) {
   if (!d) return 58;
-  const { rows, cols } = gridSize(d.grid);
+  const { rows: rawRows, cols: rawCols } = gridSize(d.grid);
+  const rows = state.resize ? state.resize.rows : rawRows;
+  const cols = state.resize ? state.resize.cols : rawCols;
   const wrap = document.getElementById('boardWrap');
-  const availW = Math.max(240, wrap.clientWidth - 80);
-  const availH = Math.max(240, wrap.clientHeight - 110);
+  const sideW = d.raw.DataObjectElevators?.length ? 268 : 0;
+  const availW = Math.max(120, wrap.clientWidth - sideW - 48);
+  const availH = Math.max(160, wrap.clientHeight - 110);
   const gap = 3;
   const fitW = (availW - gap * (cols - 1) - 24) / Math.max(1, cols);
   const fitH = (availH - gap * (rows - 1) - 24) / Math.max(1, rows);
@@ -2222,6 +2408,8 @@ function renderBoard() {
   if (!d) {
     board.style.gridTemplateColumns = 'none';
     board.style.gridTemplateRows = 'none';
+    board.classList.remove('resizing', 'resize-conflict');
+    board.style.outlineOffset = '';
     board.innerHTML = '<div style="padding:40px 30px;color:#fff;text-align:center;max-width:420px">' +
       '<div style="font-size:34px;margin-bottom:8px">🐸</div>' +
       'Open a folder and load a level by ID, or drop <b>Level_*.json</b> files here.' +
@@ -2229,10 +2417,17 @@ function renderBoard() {
     return;
   }
   const { rows, cols } = gridSize(d.grid);
+  const preview = state.resize;
   const cs = boardCellSize(d);
+  // While dragging the corner, draw the cells that would exist at release.
+  const drawRows = preview ? preview.rows : rows;
+  const drawCols = preview ? preview.cols : cols;
   document.documentElement.style.setProperty('--cs', cs + 'px');
-  board.style.gridTemplateColumns = `repeat(${cols}, ${cs}px)`;
-  board.style.gridTemplateRows = `repeat(${rows}, ${cs}px)`;
+  board.style.gridTemplateColumns = `repeat(${drawCols}, ${cs}px)`;
+  board.style.gridTemplateRows = `repeat(${drawRows}, ${cs}px)`;
+  board.classList.toggle('resizing', Boolean(preview));
+  board.style.outlineOffset = preview ? `${cs * 0.3 + 8}px` : '';
+  board.classList.toggle('resize-conflict', Boolean(preview && resizeConflicts(d, drawRows, drawCols).length));
 
   // Pass 1: resolve every mechanic so each cell can see its 4 neighbours.
   const mech = [];
@@ -2243,8 +2438,9 @@ function renderBoard() {
   }
   const isGrass = (c, r) => r >= 0 && r < rows && c >= 0 && c < cols && mech[r][c] === TYPE.Wall;
 
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
+  for (let r = 0; r < drawRows; r++) {
+    for (let c = 0; c < drawCols; c++) {
+      if (preview && (r >= rows || c >= cols)) { board.appendChild(resizePreviewCell(r, c)); continue; }
       const v = c < d.grid[r].length ? d.grid[r][c] : TYPE.Empty;
       const m = mech[r][c];
       const ov = overlayAt(d, c, r);
@@ -2380,6 +2576,23 @@ function renderBoard() {
       board.appendChild(cell);
     }
   }
+  // One corner grip at the very bottom-right of the board: the only resize handle.
+  const grip = el('div', 'board-resize');
+  grip.id = 'boardResize';
+  grip.title = 'Drag to resize the board (rows and columns are anchored at the top-left)';
+  grip.setAttribute('aria-label', 'Resize board');
+  grip.addEventListener('pointerdown', beginResizeDrag);
+  board.appendChild(grip);
+}
+
+/** Dashed placeholder for a cell the pending resize would add / keep. */
+function resizePreviewCell(r, c) {
+  const cell = el('div', 'cell empty');
+  cell.dataset.preview = '1';
+  cell.dataset.c = c;
+  cell.dataset.r = r;
+  cell.title = `New cell (${c},${r})`;
+  return cell;
 }
 
 /* ── 12. Inspector ──────────────────────────────────────────────── */
@@ -2405,6 +2618,7 @@ function renderInspector() {
   toolCard.appendChild(el('div', 'field',
     `<label>Paint color</label><span class="val"><span class="chip" style="background:${cc.hex};color:#fff">${cc.name}</span></span>`));
   host.appendChild(toolCard);
+  host.appendChild(balanceCard(d));
 
   if (state.pick) host.appendChild(renderPickCard(d));
   if (state.record) {
@@ -2453,6 +2667,130 @@ function renderInspector() {
   host.appendChild(tools);
 
   renderMechanicsList();
+}
+
+/* ── Food balance: live per-color frog / food counts ──────────────
+ * Every frog the game can serve needs exactly two foods of its own color.
+ * Counted from the whole level: board cells, wrappers (the piece inside),
+ * hidden variants, KeyNormal frogs and the four ListObjects queues
+ * (pipes, expand boxes, elevators, big boxes) — read-only over `raw`. */
+
+const FOODS_PER_FROG = 2;
+
+function foodBalance(d) {
+  const counts = new Map();
+  const queueKeys = ['DataObjectPipes', 'DataObjectExpandBoxes', 'DataObjectElevators', 'DataObjectBigBoxes'];
+  const slot = (color) => {
+    if (!counts.has(color)) counts.set(color, { color, frogs: 0, foods: 0, queuedFrogs: 0, queuedFoods: 0 });
+    return counts.get(color);
+  };
+  const tally = (color, isFrog, times) => {
+    const entry = slot(color);
+    if (isFrog) entry.frogs += times; else entry.foods += times;
+  };
+  // One packed value -> (color, frog|food); wrappers count the piece inside.
+  const countPiece = (n) => {
+    const m = P.mechanic(n);
+    if (m === TYPE.Frog || m === TYPE.FrogHidden || m === TYPE.Food || m === TYPE.FoodHidden) {
+      tally(P.unpackObject(n).color, (m === TYPE.Frog || m === TYPE.FrogHidden), 1);
+      return true;
+    }
+    if (m === TYPE.Ice || m === TYPE.Barrel || m === TYPE.Lock) {
+      const u = P.unpackWrapped(n);
+      if (u.inner >= TYPE.Frog && u.inner <= TYPE.FoodHidden) {
+        tally(u.color, (u.inner === TYPE.Frog || u.inner === TYPE.FrogHidden), 1);
+        return true;
+      }
+      return false;
+    }
+    if (m === TYPE.KeyNormal) {
+      tally(P.unpackKeyNormal(n).color, true, 1);
+      return true;
+    }
+    return false;
+  };
+  for (const row of d.grid || []) {
+    for (const v of row) {
+      if (Number.isSafeInteger(Number(v)) && Number(v) > 0) countPiece(Number(v));
+    }
+  }
+  for (const key of queueKeys) {
+    for (const obj of d.raw[key] || []) {
+      for (const item of (obj && obj.ListObjects) || []) {
+        const n = Number(item && item.Id);
+        if (!Number.isSafeInteger(n) || n <= 0 || !countPiece(n)) continue;
+        const m = P.mechanic(n);
+        const piece = (m === TYPE.Ice || m === TYPE.Barrel || m === TYPE.Lock) ? P.unpackWrapped(n).inner : m;
+        const entry = slot(P.color(n));
+        if ((piece === TYPE.Frog || piece === TYPE.FrogHidden)) entry.queuedFrogs += 1; else entry.queuedFoods += 1;
+      }
+    }
+  }
+  const rows = [...counts.values()].sort((a, b) => a.color - b.color);
+  const deficits = [];
+  const surpluses = [];
+  for (const r of rows) {
+    const need = r.frogs * FOODS_PER_FROG;
+    r.need = need;
+    r.delta = r.foods - need;
+    if (!r.frogs && !r.foods) continue;
+    if (!r.frogs && r.foods) surpluses.push(`${COLORS[r.color]?.name || r.color} has ${r.foods} food but no frog`);
+    else if (r.delta < 0 && r.frogs) deficits.push(`${COLORS[r.color]?.name || r.color} needs ${-r.delta} more food (${r.foods}/${need})`);
+    else if (r.delta > 0) surpluses.push(`${COLORS[r.color]?.name || r.color} has ${r.delta} surplus food (${r.foods}/${need})`);
+  }
+  return { rows, deficits, surpluses };
+}
+
+/** Export uses the same rule: any color off 2 foods per frog blocks the write. */
+function balanceBlockers(d) {
+  const { rows } = foodBalance(d);
+  const out = [];
+  for (const r of rows) {
+    if (!r.frogs && !r.foods) continue;
+    const need = r.frogs * FOODS_PER_FROG;
+    if (r.foods !== need) {
+      const name = COLORS[r.color]?.name || String(r.color);
+      out.push(`Màu ${name}: ${r.frogs} ếch cần ${need} thức ăn, đang có ${r.foods} (${r.foods < need ? 'thiếu' : 'thừa'} ${Math.abs(need - r.foods)}).`);
+    }
+  }
+  return out;
+}
+
+function balanceCard(d) {
+  const { rows, deficits, surpluses } = foodBalance(d);
+  const host = el('div', 'card');
+  host.id = 'balanceCard';
+  const head = el('div', 'field');
+  head.innerHTML = `<label>Food balance</label><span class="val">${FOODS_PER_FROG} food / frog</span>`;
+  host.appendChild(head);
+  if (!rows.length) {
+    host.appendChild(el('div', '', '<span class="muted" style="font-size:11px">No frogs or food yet.</span>'));
+    return host;
+  }
+  for (const r of rows) {
+    const name = COLORS[r.color]?.name || String(r.color);
+    const row = el('div', 'bal-row');
+    const chip = el('span', 'bal-color');
+    chip.style.background = COLORS[r.color]?.hex || '#666';
+    row.appendChild(chip);
+    row.classList.add(r.delta === 0 ? 'ok' : r.delta < 0 ? 'short' : 'over');
+    row.appendChild(el('span', 'bal-name', name));
+    row.title = `${name} (${r.color})`;
+    row.appendChild(el('span', 'bal-nums',
+      `🐸 ${r.frogs} / 🍎 ${r.foods}<span class="muted"> of ${r.need}</span>`));
+    const diff = r.delta === 0 ? '✓' : r.delta < 0 ? `−${-r.delta}` : `+${r.delta}`;
+    row.appendChild(el('b', 'bal-diff', diff));
+    if (r.queuedFrogs || r.queuedFoods) {
+      row.appendChild(el('span', 'bal-src muted', `queued ${r.queuedFrogs}F/${r.queuedFoods}M`));
+    }
+    host.appendChild(row);
+  }
+  for (const text of deficits) host.appendChild(el('div', 'bal-note short', text));
+  for (const text of surpluses) host.appendChild(el('div', 'bal-note over', text));
+  const total = rows.reduce((n, r) => n + r.frogs, 0);
+  host.appendChild(el('div', 'bal-foot muted',
+    `${total} frog(s), counted on the board, inside wrappers, hidden, KeyFrog and every ListObjects queue. Export requires exactly ${FOODS_PER_FROG} food per frog in each colour.`));
+  return host;
 }
 
 function promptColor() {
@@ -3231,13 +3569,13 @@ function updateButtons() {
 function updateHeader() {
   const d = doc();
   document.getElementById('pLevelId').textContent = d ? (d.raw.LevelId ?? '?') : '—';
-  const g = d ? gridSize(d.grid) : null;
-  document.getElementById('pGrid').textContent = g ? `${g.cols} × ${g.rows}` : '—';
   let pieces = 0;
   if (d) for (const row of d.grid) for (const v of row) { const m = P.mechanic(v); if (m >= 1 && m <= 4) pieces++; }
   document.getElementById('pPieces').textContent = String(pieces);
   document.title = (d ? `${d.dirty ? '● ' : ''}${d.name} — ` : '') + 'HungryFrog Visual Editor';
+  syncDims();
   renderTabs();
+  renderElevatorOverview();
 }
 
 function renderTabs() {
@@ -3264,6 +3602,20 @@ function renderTabs() {
 
 function wireBoard() {
   const board = document.getElementById('board');
+
+  const move = (e) => updateResizeDrag(e);
+  board.addEventListener('pointermove', move);
+  window.addEventListener('pointermove', move);
+  const finish = (e) => {
+    if (!state.resize || state.resize.pointerId !== e.pointerId) return;
+    if (e.type === 'pointercancel' || e.type === 'lostpointercapture') cancelResizeDrag(e);
+    else endResizeDrag();
+  };
+  board.addEventListener('pointerup', finish);
+  board.addEventListener('pointercancel', finish);
+  board.addEventListener('lostpointercapture', finish);
+  window.addEventListener('pointerup', finish);
+  window.addEventListener('pointercancel', finish);
 
   board.addEventListener('click', (e) => {
     if (e.button === 2) return; // handled by contextmenu
@@ -3375,6 +3727,135 @@ function wireBoard() {
     }
     render();
   });
+}
+
+/* ── Board size: corner drag gesture ────────────────────────────────
+ * One handle, the bottom-right corner of the board. The cell pitch is fixed
+ * from (#board) + --cs at pointerdown, so scrolling, auto-scroll and zoom mid
+ * gesture cannot skew the maths. Pointer movement from its starting position
+ * is translated into whole cells. Nothing
+ * is committed until release; pointercancel drops the preview untouched. */
+
+function resizePitch(d) {
+  const cs = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cs')) || boardCellSize(d);
+  const gap = parseFloat(getComputedStyle(document.getElementById('board')).columnGap) || 3;
+  return { pitch: cs + gap };
+}
+
+function beginResizeDrag(e) {
+  const d = doc();
+  if (!d || state.resize || e.button !== 0) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const { rows, cols } = gridSize(d.grid);
+  const pitch = resizePitch(d);
+  state.resize = {
+    doc: d, rows, cols, startRows: rows, startCols: cols, pointerId: e.pointerId,
+    startX: e.clientX, startY: e.clientY, ...pitch,
+  };
+  document.getElementById('board').setPointerCapture(e.pointerId);
+}
+
+function updateResizeDrag(e) {
+  const r = state.resize;
+  if (!r || e.pointerId !== r.pointerId) return;
+  const dc = r.startCols + Math.round((e.clientX - r.startX) / r.pitch);
+  const dr = r.startRows + Math.round((e.clientY - r.startY) / r.pitch);
+  const next = { rows: Math.max(BOARD_MIN, Math.min(BOARD_MAX, dr)), cols: Math.max(BOARD_MIN, Math.min(BOARD_MAX, dc)) };
+  setResizePreview(next);
+}
+
+/** Refreshes the preview when the pointer crosses a cell boundary. */
+function setResizePreview(next) {
+  if (state.resize.rows === next.rows && state.resize.cols === next.cols) return;
+  state.resize.rows = next.rows;
+  state.resize.cols = next.cols;
+  syncDims();
+  renderBoard();
+  updateButtons();
+}
+
+function endResizeDrag() {
+  const r = state.resize;
+  if (!r) return;
+  const conflict = r.doc ? resizeConflicts(r.doc, r.rows, r.cols) : [];
+  const unchanged = r.doc && gridSize(r.doc.grid).rows === r.rows && gridSize(r.doc.grid).cols === r.cols;
+  state.resize = null;
+  const d = doc();
+  if (d && d === r.doc) {
+    if (!conflict.length && !unchanged) {
+      apply(`Resize board to ${r.cols} × ${r.rows}`, () => resizeBoard(d, r.rows, r.cols));
+    } else if (conflict.length) {
+      toast(conflict[0], true);
+    }
+    state.selection = null;
+  }
+  render();
+}
+
+function cancelResizeDrag() {
+  if (!state.resize) return;
+  state.resize = null;
+  render();
+}
+
+/** Integer width/height fields in the stage header, replacing the grid pill. */
+function syncDims() {
+  const d = doc();
+  const box = document.getElementById('boardDims');
+  const colsIn = document.getElementById('dimsCols');
+  const rowsIn = document.getElementById('dimsRows');
+  if (!box || !colsIn || !rowsIn) return;
+  box.hidden = !d;
+  if (!d) { box.classList.remove('err'); return; }
+  const live = state.resize || gridSize(d.grid);
+  const locked = Boolean(state.resize);
+  const draft = state.dimsDraft;
+  const show = (input, value) => {
+    if (!draft || locked || document.activeElement !== input) input.value = String(value);
+  };
+  show(colsIn, live.cols);
+  show(rowsIn, live.rows);
+  box.title = locked
+    ? `Preview: ${live.cols} × ${live.rows} — release to apply`
+    : `Board ${live.cols} × ${live.rows}. Rows and columns are anchored at the top-left.`;
+  const typed = !locked && draft && /^[0-9]+$/.test(draft.rows) && /^[0-9]+$/.test(draft.cols);
+  const conflict = typed ? resizeConflicts(d, Number(draft.rows), Number(draft.cols)) : [];
+  box.classList.toggle('err', conflict.length > 0);
+  box.title = conflict[0] || box.title;
+
+}
+
+/** Applies (or explains why it refused) the width/height typed in the header. */
+function applyDims() {
+  const d = doc();
+  if (!d) return;
+  const colsIn = document.getElementById('dimsCols');
+  const rowsIn = document.getElementById('dimsRows');
+  const cols = Number(String(colsIn.value).trim());
+  const rows = Number(String(rowsIn.value).trim());
+  state.dimsDraft = null;
+  const { rows: curRows, cols: curCols } = gridSize(d.grid);
+  if (!Number.isSafeInteger(cols) || !Number.isSafeInteger(rows) || cols < BOARD_MIN || rows < BOARD_MIN) {
+    toast(`Width and height must be whole numbers ≥ ${BOARD_MIN}`, true);
+    syncDims();
+    return;
+  }
+  if (cols > BOARD_MAX || rows > BOARD_MAX) {
+    toast(`Maximum board is ${BOARD_MAX} × ${BOARD_MAX}`, true);
+    syncDims();
+    return;
+  }
+  if (cols === curCols && rows === curRows) { syncDims(); return; }
+  const conflict = resizeConflicts(d, rows, cols);
+  if (conflict.length) {
+    toast(`Cannot shrink to ${cols} × ${rows}: ${conflict[0]}`, true);
+    syncDims();
+    return;
+  }
+  apply(`Resize board to ${cols} × ${rows}`, () => resizeBoard(d, rows, cols));
+  state.selection = null;
+  render();
 }
 
 function pickFromCell(v) {
@@ -3667,6 +4148,16 @@ async function exportDoc() {
     return;
   }
   const target = d.sourceFolder ? `${d.sourceFolder}/${handle.name}` : handle.name;
+  // The same 2-foods-per-frog check the inspector shows live blocks the write.
+  const balance = balanceBlockers(d);
+  if (balance.length) {
+    showModal('Số lượng thức ăn chưa cân bằng — chưa ghi file',
+      'Mỗi con ếch cần đúng 2 thức ăn cùng màu (tính cả quân trên bàn, trong khối bọc, ếch/ thức ăn ẩn, KeyFrog và mọi hàng chờ).\n\n'
+      + balance.map((p, i) => `${i + 1}. ${p}`).join('\n'));
+    setLevelStatus(`Export bị chặn: ${balance[0]}`, true);
+    toast(`Export bị chặn: ${balance[0]}`, true);
+    return;
+  }
   // Validator hook (may be inlined elsewhere). Errors block the write entirely.
   if (typeof validateMechanicLevel === 'function') {
     let problems = [];
@@ -3736,12 +4227,12 @@ window.addEventListener('keydown', (e) => {
   const d = doc();
   if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
     e.preventDefault();
-    if (d && undo(d)) { state.selection = null; render(); }
+    if (d && undo(d)) { state.selection = null; state.dimsDraft = null; render(); }
     return;
   }
   if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) {
     e.preventDefault();
-    if (d && redo(d)) { state.selection = null; render(); }
+    if (d && redo(d)) { state.selection = null; state.dimsDraft = null; render(); }
     return;
   }
   if (!d) return;
@@ -3755,6 +4246,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.key === 'Escape') {
+    if (state.resize) { cancelResizeDrag(); return; }
     if (state.pick) { endPick(false); return; }
     state.selection = null;
     render();
@@ -3791,6 +4283,206 @@ window.addEventListener('keydown', (e) => {
 
 /* ── 17. Boot ───────────────────────────────────────────────────── */
 
+/** Width/height fields of the stage header. */
+/* ── Elevator underground overview ──────────────────────────────────
+ * Every DataObjectElevators entry holds queued pieces below the board:
+ * Column (x, under the elevator's Arena) and Order (y, counted bottom-up:
+ * Order 0 sits on the elevator floor, so its board row is Arena.Y - 1 - Order).
+ * Each elevator renders its own Arena-sized grid to the right of the board. */
+
+/** Sprite type a queued piece shows; wrappers show the piece inside them. */
+function queuedPieceType(v) {
+  const n = Number(v);
+  const m = P.mechanic(n);
+  if (m === TYPE.KeyNormal) return TYPE.Frog;
+  if (m === TYPE.Frog || m === TYPE.Food || m === TYPE.FrogHidden || m === TYPE.FoodHidden) return m;
+  if (m === TYPE.Ice || m === TYPE.Barrel || m === TYPE.Lock) {
+    const inner = P.unpackWrapped(n).inner;
+    return inner >= TYPE.Frog && inner <= TYPE.FoodHidden ? inner : TYPE.Frog;
+  }
+  return m;
+}
+
+/** Queued entries grouped per Column/Order slot; every entry stays as authored. */
+function elevatorLayers(obj) {
+  const layers = new Map();
+  for (const [index, item] of (obj?.ListObjects || []).entries()) {
+    if (!isPlainObject(item)) continue;
+    const column = Math.trunc(Number(item.Column));
+    const order = Math.trunc(Number(item.Order));
+    if (!Number.isFinite(column) || !Number.isFinite(order)) continue;
+    const key = column + ',' + order;
+    const cur = layers.get(key) || { column, order, entries: [] };
+    cur.entries.push({ index, item });
+    layers.set(key, cur);
+  }
+  return layers;
+}
+
+function renderElevatorOverview() {
+  const host = document.getElementById('ovSide');
+  if (!host) return;
+  const d = doc();
+  const elevators = d ? (d.raw.DataObjectElevators || []).filter(isPlainObject) : [];
+  // In-place sync when the set of elevators has not changed: keeps the
+  // underground readable while an inspector slider/queue edit re-renders.
+  const shown = [...host.querySelectorAll('.ov-card')].map((card) => Number(card.dataset.elevator));
+  if (elevators.length && shown.length === elevators.length && elevators.every((e, i) => Number(e.ID) === shown[i])) {
+    const selected = state.selection && state.selection.overlay === 'elevator' ? Number(state.selection.id) : null;
+    for (const obj of elevators) {
+      const id = Number(obj.ID);
+      const card = host.querySelector(`.ov-card[data-elevator="${id}"]`);
+      const chip = card && card.querySelector('.ov-head .chip');
+      if (chip) chip.textContent = `${(obj.ListObjects || []).length} queued`;
+      const fresh = elevatorOverviewCard(obj, id === selected);
+      card.replaceWith(fresh);
+      // keep the sheet on the same elevator, refreshed
+    }
+    host.hidden = false;
+    return;
+  }
+  host.innerHTML = '';
+  if (!d || !elevators.length) { host.hidden = true; return; }
+  host.hidden = false;
+  // Highlight whichever elevator is open in the inspector.
+  const selected = state.selection && state.selection.overlay === 'elevator' ? Number(state.selection.id) : null;
+  host.appendChild(el('div', 'ov-hint', 'Tầng ngầm · Bấm vào Elevator để chỉnh trong Inspector.'));
+  for (const obj of elevators) host.appendChild(elevatorOverviewCard(obj, Number(obj.ID) === selected));
+}
+
+function elevatorOverviewCard(obj, active) {
+  const id = Number(obj.ID);
+  const arena = obj.Arena || {};
+  const pos = obj.Position || {};
+  const w = Math.max(0, Math.trunc(Number(arena.X)) || 0);
+  const h = Math.max(0, Math.trunc(Number(arena.Y)) || 0);
+  const openElevator = () => {
+    state.record = null;
+    state.pick = null;
+    state.selection = { overlay: 'elevator', id };
+    render();
+  };
+  const card = el('div', 'ov-card' + (active ? ' active' : ''));
+  card.dataset.elevator = id;
+  const head = el('div', 'ov-head');
+  const title = el('div', 'grow');
+  title.textContent = `Elevator #${id} · Tầng 2`;
+  title.style.fontWeight = '700';
+  title.style.color = '#cfe8ff';
+  title.style.overflow = 'hidden';
+  title.style.textOverflow = 'ellipsis';
+  title.style.whiteSpace = 'nowrap';
+  head.appendChild(title);
+  head.appendChild(el('span', 'chip', `${(obj.ListObjects || []).length} queued`));
+  head.dataset.elevator = id;
+  head.title = `Open Elevator #${id} in the inspector`;
+  head.addEventListener('click', openElevator);
+  card.appendChild(head);
+  if (!w || !h) {
+    card.appendChild(el('div', 'ov-note err', 'Arena missing or zero — an underground cannot be drawn.'));
+    return card;
+  }
+  const layers = elevatorLayers(obj);
+  // Legacy overflow: entries outside the Arena keep their values and are listed.
+  const overflow = new Map();
+  let outside = 0;
+  for (const layer of layers.values()) {
+    if (layer.column >= 0 && layer.column < w && layer.order >= 0 && layer.order < h) continue;
+    outside += layer.entries.length;
+    const key = layer.column + ',' + layer.order;
+    const cur = overflow.get(key) || { column: layer.column, order: layer.order, entries: [] };
+    cur.entries.push(...layer.entries);
+    overflow.set(key, cur);
+  }
+  const side = 236;
+  const cs = Math.max(16, Math.min(44, Math.floor((side - 2 * (w - 1)) / Math.max(1, w))));
+  const grid = el('div', 'ov-grid');
+  grid.style.gridTemplateColumns = `repeat(${w}, ${cs}px)`;
+  grid.style.gridTemplateRows = `repeat(${h}, ${cs}px)`;
+  // Grid row 1 is the top => Order h - 1; the last grid row is the floor (Order 0).
+  for (let row = 0; row < h; row++) {
+    const order = h - 1 - row;
+    for (let column = 0; column < w; column++) {
+      const layer = layers.get(column + ',' + order);
+      const cell = el('div', row === h - 1 ? 'ov-cell floor' : 'ov-cell');
+      cell.dataset.column = column;
+      cell.dataset.order = order;
+      cell.style.width = cs + 'px';
+      cell.style.height = cs + 'px';
+      cell.title = `Column ${column} · Order ${order} · board row ${(Number(pos.Y) || 0) + row}`;
+      if (row === h - 1) cell.dataset.floor = '1';
+      if (layer) {
+        const top = layer.entries[layer.entries.length - 1];
+        cell.dataset.has = '1';
+        const value = Number(top.item.Id);
+        const type = queuedPieceType(value);
+        if (type >= TYPE.Frog && type <= TYPE.FoodHidden) {
+          const img = el('img');
+          img.src = pieceImage(type, Math.max(0, P.color(value)));
+          img.alt = '';
+          img.draggable = false;
+          cell.appendChild(img);
+          cell.title += ` · ${TYPE_NAME[type] || 'piece'} ${COLORS[P.color(value)]?.name || ''}`;
+        } else {
+          cell.appendChild(el('span', 'chip', TYPE_NAME[type] || '?'));
+          cell.title += ` · ${TYPE_NAME[type] || 'unknown'} ${value}`;
+        }
+        if (layer.entries.length > 1) {
+          cell.title += ` · ${layer.entries.length} stacked, top #${P.id(value)}`;
+        } else {
+          cell.title += ` · #${P.id(value)}`;
+        }
+        cell.style.cursor = 'pointer';
+        cell.addEventListener('click', () => {
+          state.queueFocus = top.item;
+          openElevator();
+          toast(`Elevator #${id} · column ${column}, order ${order} · #${P.id(value)}`);
+        });
+      }
+      grid.appendChild(cell);
+    }
+  }
+  const wrap = el('div', 'ov-grid-wrap');
+  wrap.appendChild(grid);
+  card.appendChild(wrap);
+  if (outside) {
+    const counts = [...overflow.values()].map((l) => `C${l.column}/O${l.order} ×${l.entries.length}`).join(', ');
+    card.appendChild(el('div', 'ov-note err',
+      `${outside} queued piece(s) outside the Arena are kept as authored — not moved: ${counts}`));
+  }
+  if (Number.isFinite(Number(pos.Y))) {
+    card.appendChild(el('div', 'ov-note',
+      `Floor = board row ${Number(pos.Y) + h - 1} · order ${h - 1} = board row ${Number(pos.Y)}`));
+  }
+  return card;
+}
+
+function wireDims() {
+  const colsIn = document.getElementById('dimsCols');
+  const rowsIn = document.getElementById('dimsRows');
+  const draft = () => {
+    state.dimsDraft = state.dimsDraft || { cols: colsIn.value, rows: rowsIn.value };
+    return state.dimsDraft;
+  };
+  const bind = (input, key) => {
+    if (!input) return;
+    input.addEventListener('input', () => { draft()[key] = input.value; syncDims(); });
+    // Enter (change) or leaving the field commits; Escape reverts.
+    input.addEventListener('change', () => applyDims());
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); applyDims(); }
+      else if (e.key === 'Escape') {
+        e.preventDefault();
+        state.dimsDraft = null;
+        syncDims();
+        input.blur();
+      }
+    });
+  };
+  bind(colsIn, 'cols');
+  bind(rowsIn, 'rows');
+}
+
 function renderLegend() {
   document.getElementById('legendWall').src = ICONS.wall;
   document.getElementById('legendFood').src = pieceImage(TYPE.Food, state.color);
@@ -3811,13 +4503,14 @@ function boot() {
   });
   levelInput.addEventListener('input', () => { folderRequest++; setLevelStatus(folderName); });
   document.getElementById('btnLoadLevel').addEventListener('click', () => loadLevelByNumber(levelInput.value));
+  wireDims();
   document.getElementById('btnUndo').addEventListener('click', () => {
     const d = doc();
-    if (d && undo(d)) { state.selection = null; render(); }
+    if (d && undo(d)) { state.selection = null; state.dimsDraft = null; render(); }
   });
   document.getElementById('btnRedo').addEventListener('click', () => {
     const d = doc();
-    if (d && redo(d)) { state.selection = null; render(); }
+    if (d && redo(d)) { state.selection = null; state.dimsDraft = null; render(); }
   });
   document.getElementById('btnExport').addEventListener('click', exportDoc);
   document.getElementById('btnPickDone').addEventListener('click', () => endPick(true));
