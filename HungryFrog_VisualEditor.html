@@ -18,7 +18,6 @@
     --lime2: #5cbe22;
     --gold: #ffd35c;
     --danger: #ff6b5e;
-    /* view-dependent surfaces (set by .view-luoi / .view-game on #stage) */
     --emptyBg: transparent;
     --emptyBorder: rgba(120, 170, 130, .16);
     --radius: 12px;
@@ -304,20 +303,17 @@
   kbd { background: #0d1a11; border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; font-family: Consolas, monospace; font-size: 10.5px; color: #cde6cd; }
 
   /* ================================================================
-     Two board views on the same data:
-       .view-luoi  — LƯỚI: neutral editing grid, matte slate walls, glossy food
-       .view-game  — TRONG GAME: muted teal water, quiet moss bank, live sprites
-     Walls and food must never look alike in either view.
-     Palette is deliberately restrained: no glare, no texture noise — the
-     pieces carry the contrast, the surface stays quiet behind them.
+     Editing grid: neutral slate surfaces, matte walls, glossy food.
+     Pieces carry the contrast; the surface stays quiet behind them.
      ================================================================ */
   #stage {
-    --bf: 0.24;
-    background: #141719;
+    --emptyBg: #1a2129;
+    --emptyBorder: #333d47;
+    background: #15191d;
   }
   #stageInner { position: relative; }
 
-  /* ── Stage header: one strip holding the view switch, legend and the exit ── */
+  /* ── Stage header: legend and the exit ── */
   #stageHead {
     display: flex; align-items: center; gap: 12px;
     padding: 7px 12px; min-height: 46px;
@@ -325,18 +321,6 @@
     border-bottom: 1px solid #262b31;
     flex-wrap: wrap;
   }
-  .view-switch {
-    display: flex; gap: 2px; padding: 2px;
-    background: #0c0e11; border: 1px solid #2b3138; border-radius: 9px;
-  }
-  .view-switch button {
-    display: flex; align-items: center; gap: 6px;
-    background: none; border: 0; color: #8b959f;
-    padding: 4px 9px; border-radius: 7px; font-size: 12px; font-weight: 700;
-  }
-  .view-switch button:hover { background: #1a2026; color: #dbe3ea; }
-  .view-switch button.on { background: #2a333d; color: #f2f6fa; }
-  .view-switch kbd { font-size: 9px; padding: 0 3px; border-bottom-width: 1px; }
 
   .legend {
     display: flex; align-items: center; gap: 6px;
@@ -351,98 +335,21 @@
 
   #exit {
     position: relative; z-index: 2;
-    color: #d6dee3; border: 0; background: none;
+    color: #aab4bd; text-shadow: none; opacity: .85;
+    border: 0; background: none;
     margin: 0 auto 4px; padding: 3px 2px 4px; font-size: 10px;
     letter-spacing: 1.8px; font-weight: 900;
   }
   #exit .arrow { color: #e3e9ec; font-size: 11px; }
-
   #boardWrap { padding: 10px 18px 18px; }
 
-  /* ════════ TRONG GAME ════════ */
-  .view-game #boardWrap { padding: 6px 18px 18px; }
-
-  /* ── Bank: flat desaturated moss/sage rim around the water pit ── */
-  :is(.view-game) #board {
-    --tG: min(calc(var(--cs) * var(--bf)), 30px);     /* bank thickness */
-    --tW: max(2px, calc(var(--cs) * .045));           /* outer edge line */
-    --rO: calc(var(--cs) * .45);                      /* outer radius */
-    gap: 0; padding: var(--tG); border: 0;
-    border-radius: var(--rO);
-    background: linear-gradient(180deg, #5d6b52 0%, #4e5b45 55%, #44513c 100%);
-    box-shadow:
-      0 0 0 var(--tW) #2a3427,
-      0 8px 20px rgba(0, 0, 0, .38);
-  }
-  .view-game #board::after { content: none; }
-
-  /* top notch (exit gap) — a flat channel cut into the bank, same water */
-  .view-game .notch {
-    position: absolute; left: 50%; top: calc(-1 * var(--tW));
-    width: calc(var(--cs) * 1.05); height: calc(var(--tG) + var(--tW) + 1px);
-    transform: translateX(-50%); pointer-events: none; z-index: 0;
-    border-radius: 0 0 calc(var(--cs) * .22) calc(var(--cs) * .22);
-    background: #26404a;
-    box-shadow: inset 0 -1px 0 #14262c;
-  }
-  .view-game .notch::before, .view-game .notch::after {
-    content: ""; position: absolute; top: 0; bottom: -1px; width: 2px;
-    background: #6a7860;
-  }
-  .view-game .notch::before { left: -2px; border-radius: 2px 0 2px 0; }
-  .view-game .notch::after { right: -2px; border-radius: 0 2px 0 2px; }
-
-  /* ── Cells: the water pit ── */
-  .view-game .cell, .view-game .cell.empty {
-    border: 0; border-radius: 0; box-shadow: none; z-index: 0;
-  }
-  .view-game .cell {
-    background: #26404a;
-    box-shadow: inset 0 0 0 1px #1e343c;
-  }
-  /* one very soft vertical falloff — no dots, no caustics */
-  .view-game .cell::after {
-    content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0;
-    background: linear-gradient(180deg, #ffffff08, transparent 40%);
-  }
-  .view-game .cell::before { content: none; }
-  /* empty cells: a touch darker, flat — structure without glare */
-  .view-game .cell.empty {
-    background: #223940;
-    box-shadow: inset 0 0 0 1px #1b2f36;
-  }
-
-  /* ── Walls in-game: matte slate slabs, flat top face, simple neutral edge ── */
-  .view-game .cell.wall {
-    background: linear-gradient(180deg, #6e7376 0%, #5f6467 60%, #55595c 100%);
-    border-radius: calc(var(--cs) * .08);
-    box-shadow:
-      inset 0 1px 0 #8a8f92,
-      inset 0 -3px 0 #42464a;
-    z-index: 1;
-  }
-  /* any outer edge = one clean neutral border, no per-side glow */
-  .view-game .cell.wall.e-t,
-  .view-game .cell.wall.e-b,
-  .view-game .cell.wall.e-l,
-  .view-game .cell.wall.e-r,
-  .view-game .cell.wall.e-t.e-l,
-  .view-game .cell.wall.e-t.e-r,
-  .view-game .cell.wall.e-b.e-l,
-  .view-game .cell.wall.e-b.e-r {
-    box-shadow: inset 0 0 0 2px #41464a;
-  }
-  .view-game .cell.wall.e-inner { box-shadow: inset 0 0 0 1px #4a4f52; }
-  .view-game .wall-mark { display: none; }         /* no letters in game view */
-
-  /* ── Pieces: sit on the water with little or no CSS shadow ── */
+  /* ── Pieces ── */
   .cell .ico {
     position: relative; z-index: 2;
     width: 100%; height: 100%;
     filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .35));
     transition: transform .1s ease-out;
   }
-  .view-game .cell .ico { width: 100%; height: 100%; }
   .cell .lock-ico {
     right: auto; left: 50%; top: 50%; bottom: auto;
     width: 46%; height: 46%; z-index: 3;
@@ -460,65 +367,43 @@
   .cell .paramtag { color: #d8f6ff; }
   .cell .idtag { display: none; }
   .cell .dirarrow { color: #ffffffcc; text-shadow: 0 1px 2px #000b; z-index: 3; }
-  .cell .overlay { border-radius: calc(var(--cs) * .22); }
+  .cell .overlay { border-radius: 4px; }
 
-  /* ── Interaction (shared) ── */
+  /* ── Interaction ── */
   .cell.hover, .cell.drop-ok, .cell.sel { z-index: 5; }
-  .view-game .cell.hover::after, .view-game .cell.drop-ok::after, .view-game .cell.sel::after {
-    position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-    content: ""; display: block; font-size: 0;
-  }
-  .view-game .cell.hover::after, .view-game .cell.drop-ok::after {
-    box-shadow: inset 0 0 0 2px #cfd8c6;
-  }
-  .view-game .cell.sel::after {
-    box-shadow: inset 0 0 0 2px #e8ecef, inset 0 0 0 4px #b9a94e;
-  }
   .cell.drop-ok .ico { transform: scale(.92); }
 
   /* Lift color on the baked images without changing their lighting. */
-  .view-luoi .cell .ico[data-kind] {
+  .cell .ico[data-kind] {
     filter: saturate(1.16) brightness(1.05);
-  }
-  .view-game .cell .ico[data-kind] {
-    filter: saturate(1.16) brightness(1.05) drop-shadow(0 1px 2px rgba(0, 0, 0, .35));
   }
   .cell[draggable="true"]:hover { cursor: grab; }
   .cell[draggable="true"]:active { cursor: grabbing; }
 
-  /* ════════ LƯỚI (editing grid) ════════ */
-  .view-luoi {
-    --emptyBg: #1a2129;
-    --emptyBorder: #333d47;
-    background: #15191d;
-  }
-  .view-luoi .notch { display: none; }
-  .view-luoi #exit { color: #aab4bd; text-shadow: none; opacity: .85; }
-
   /* quiet, even backdrop so the grid itself carries the structure */
-  .view-luoi #board {
+  #board {
     gap: 3px; padding: 10px; border-radius: 10px;
     border: 1px solid #2e373f;
     background: #1c2228;
     box-shadow: 0 6px 16px rgba(0, 0, 0, .35);
   }
-  .view-luoi #board::after { content: none; }
-  .view-luoi .cell, .view-luoi .cell.empty {
+  #board::after { content: none; }
+  .cell, .cell.empty {
     background: var(--emptyBg);
     border-radius: 3px;
     box-shadow: none;
     border: 1px solid var(--emptyBorder);
   }
-  .view-luoi .cell.empty {
+  .cell.empty {
     background: #202730;
     border-style: dashed;
     border-color: #3a4550;
   }
   /* no crosshair ticks or hatching — the 3px gap alone is the grid */
-  .view-luoi .cell:not(.wall)::before { content: none; }
+  .cell:not(.wall)::before { content: none; }
 
   /* ── Walls: matte slate, full-cell square, flat face ── */
-  .view-luoi .cell.wall {
+  .cell.wall {
     background: #5c646c;
     border: 1px solid #333a40;
     border-radius: 2px;
@@ -531,12 +416,10 @@
     display: flex; align-items: center; justify-content: center;
     pointer-events: none;
     font: 900 calc(var(--cs) * .4) / 1 "Segoe UI", Inter, sans-serif;
-    letter-spacing: 0;
     color: #edf2f6;
     opacity: .9;
   }
-  .food-mark { display: none; }
-  .view-luoi .food-mark {
+  .food-mark {
     display: grid; place-items: center;
     position: absolute; z-index: 3; bottom: 2px; right: 2px;
     width: clamp(10px, calc(var(--cs) * .22), 15px);
@@ -546,25 +429,24 @@
     font-size: clamp(7px, calc(var(--cs) * .15), 10px);
     font-weight: 800; line-height: 1; pointer-events: none;
   }
-  .view-luoi .cell.wall .ico { display: none; }
+  .cell.wall .ico { display: none; }
 
   /* ── Food / frog pieces: flat inset block, separated by gap + ring only ── */
-  .view-luoi .cell .ico {
+  .cell .ico {
     width: 76%; height: 76%;
     border-radius: 4px;
     box-shadow: 0 0 0 1px #00000073;
     filter: none;
   }
-  .view-luoi .cell .lock-ico { width: 40%; height: 40%; filter: none; }
-  .view-luoi .cell .keytag, .view-luoi .cell .paramtag {
+  .cell .lock-ico { width: 40%; height: 40%; filter: none; }
+  .cell .keytag, .cell .paramtag {
     font-size: 8.5px; border-radius: 4px; border-color: #ffffff26;
   }
-  .view-luoi .cell.sel .ico { outline: 2px solid #ffd94a; outline-offset: 1px; }
-  .view-luoi .cell .overlay { border-radius: 4px; }
-  .view-luoi .cell.hover::after, .view-luoi .cell.drop-ok::after {
+  .cell.sel .ico { outline: 2px solid #ffd94a; outline-offset: 1px; }
+  .cell.hover::after, .cell.drop-ok::after {
     box-shadow: inset 0 0 0 2px #eaffb0;
   }
-  .view-luoi .cell.sel::after { box-shadow: inset 0 0 0 2px #ffd94a; }
+  .cell.sel::after { box-shadow: inset 0 0 0 2px #ffd94a; }
 </style>
 </head>
 <body>
@@ -580,7 +462,7 @@
       <span class="pill">Pieces <b id="pPieces">0</b></span>
     </div>
     <div class="spacer"></div>
-    <button id="btnOpen" title="Open a levels folder (Ctrl+O)">📁 Open folder</button>
+    <button id="btnOpen" title="Open a levels folder (Ctrl+O) — Export writes straight back into it">📁 Open folder</button>
     <input id="folderInput" type="file" webkitdirectory directory multiple hidden />
     <div id="levelBar" class="level-bar">
       <label for="levelNum">Level</label>
@@ -590,7 +472,7 @@
     </div>
     <button id="btnUndo" title="Undo (Ctrl+Z)">↶ Undo</button>
     <button id="btnRedo" title="Redo (Ctrl+Y)">↷ Redo</button>
-    <button id="btnDownload" class="primary" title="Download edited JSON copy">⬇ Download</button>
+    <button id="btnExport" class="primary" title="Write the edited level back into its source file (Ctrl+S)">💾 Export</button>
   </header>
 
   <div id="main">
@@ -607,18 +489,8 @@
       </div>
     </aside>
 
-    <section id="stage" class="view-luoi">
+    <section id="stage">
       <div id="stageHead">
-        <div class="view-switch" role="group" aria-label="Board view">
-          <button type="button" data-view="luoi" title="Editing grid — structure first (V)">
-            <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9.5" y="1.5" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="1.5" y="9.5" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9.5" y="9.5" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
-            Lưới <kbd>V</kbd>
-          </button>
-          <button type="button" data-view="game" title="In-game look — live sprites on the playfield (V)">
-            <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><circle cx="5" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="11" cy="8" r="3.2" fill="currentColor"/></svg>
-            Trong game
-          </button>
-        </div>
         <div class="legend" aria-label="Legend">
           <span class="legend-item"><img id="legendWall" alt="" /><span><b>W</b> · Tường</span></span>
           <span class="legend-sep">|</span>
@@ -644,12 +516,12 @@
   <footer id="footer">
     <span><kbd>Select</kbd> Kéo sang ô có vật để đổi chỗ, sang ô trống để di chuyển.</span>
     <span>· Ô cơ chế đặc biệt được khóa.</span>
-    <span>· <kbd>V</kbd> Đổi chế độ xem</span>
     <span>· <kbd>Ctrl</kbd>+<kbd>Z</kbd> Hoàn tác</span>
+    <span>· <kbd>Ctrl</kbd>+<kbd>S</kbd> Export</span>
   </footer>
 </div>
 
-<div id="drop"><div class="box">🐸 Drop level JSON files here<small>Any number of Level_*.json — each becomes a tab</small></div></div>
+<div id="drop"><div class="box">🐸 Drop level JSON files here<small>Editable copies — to export back, open the file with Open folder</small></div></div>
 <div id="modal"><div class="box"><div class="head"><span id="modalTitle"></span><button id="modalClose">✕</button></div><div class="body" id="modalBody"></div></div></div>
 <div id="ghost"></div>
 <div id="toasts"></div>
@@ -1134,6 +1006,8 @@ function gridSize(grid) {
 function makeDoc(raw, name) {
   const doc = {
     name,
+    handle: null,       // FileSystemFileHandle of the real file (null for dropped files)
+    baseline: null,     // file text this level was last read from / written to
     raw,
     grid: readGrid(raw),
     past: [],
@@ -1572,7 +1446,6 @@ const state = {
   color: 3,
   selection: null,          // { c, r } | { overlay: kind, id } | null
   drag: null,              // { source: 'palette'|'cell', tool?, from?, value?, img }
-  view: 'luoi',            // 'luoi' (editing grid) | 'game' (in-game look)
 };
 
 function doc() { return state.docs[state.active] || null; }
@@ -1680,7 +1553,7 @@ function boardCellSize(d) {
   const wrap = document.getElementById('boardWrap');
   const availW = Math.max(240, wrap.clientWidth - 80);
   const availH = Math.max(240, wrap.clientHeight - 110);
-  const gap = state.view === 'game' ? 0 : 3;
+  const gap = 3;
   const fitW = (availW - gap * (cols - 1) - 24) / Math.max(1, cols);
   const fitH = (availH - gap * (rows - 1) - 24) / Math.max(1, rows);
   return Math.max(26, Math.min(72, Math.floor(Math.min(fitW, fitH))));
@@ -1701,10 +1574,6 @@ function overlayAt(d, c, r) {
 function renderBoard() {
   const d = doc();
   const board = document.getElementById('board');
-  const stage = document.getElementById('stage');
-  const inGame = state.view === 'game';
-  stage.classList.toggle('view-game', inGame);
-  stage.classList.toggle('view-luoi', !inGame);
   board.innerHTML = '';
   if (!d) {
     board.style.gridTemplateColumns = 'none';
@@ -1712,7 +1581,7 @@ function renderBoard() {
     board.innerHTML = '<div style="padding:40px 30px;color:#fff;text-align:center;max-width:420px">' +
       '<div style="font-size:34px;margin-bottom:8px">🐸</div>' +
       'Open a folder and load a level by ID, or drop <b>Level_*.json</b> files here.' +
-      '<div style="margin-top:10px;font-size:12px">Both views edit the same board.</div></div>';
+      '<div style="margin-top:10px;font-size:12px">Export writes back into the folder\'s own level file.</div></div>';
     return;
   }
   const { rows, cols } = gridSize(d.grid);
@@ -1720,15 +1589,6 @@ function renderBoard() {
   document.documentElement.style.setProperty('--cs', cs + 'px');
   board.style.gridTemplateColumns = `repeat(${cols}, ${cs}px)`;
   board.style.gridTemplateRows = `repeat(${rows}, ${cs}px)`;
-
-  // Exit gap carved into the top grass rim, centered over the top row.
-  // Hidden in the Lưới view — both views still edit the same cells.
-  if (inGame) {
-    const notch = document.createElement('div');
-    notch.className = 'notch';
-    notch.setAttribute('aria-hidden', 'true');
-    board.appendChild(notch);
-  }
 
   // Pass 1: resolve every mechanic so each cell can see its 4 neighbours.
   const mech = [];
@@ -1817,7 +1677,7 @@ function renderBoard() {
         }
       }
 
-      // Lưới view: stencil "W" so a wall reads as architecture even when plain.
+      // Stencil "W" so a wall reads as architecture even when plain.
       // Food keeps its sprite; the gloss + inset gap already separate it.
       if (m === TYPE.Wall) {
         const mark = document.createElement('div');
@@ -2169,7 +2029,11 @@ function updateButtons() {
   const d = doc();
   document.getElementById('btnUndo').disabled = !d || d.past.length === 0;
   document.getElementById('btnRedo').disabled = !d || d.future.length === 0;
-  document.getElementById('btnDownload').disabled = !d;
+  const btn = document.getElementById('btnExport');
+  btn.disabled = !d || exportInProgress;
+  btn.title = d && !d.handle
+    ? 'No source file — open the level with Open folder to export in place (Ctrl+S)'
+    : 'Write the edited level back into its source file (Ctrl+S)';
 }
 
 function updateHeader() {
@@ -2361,36 +2225,73 @@ function loadText(text, name) {
   return makeDoc(raw, name);
 }
 
-/* ── Level folder index (picked via the webkitdirectory input) ──────
- * Only direct children named Level_<digits>.json are indexed, so nested
- * folders or backups can never shadow the real level files. */
+/* ── Level folder index ─────────────────────────────────────────────
+ * Open folder uses the File System Access API so Export can write back into
+ * the very file a level came from. Only direct children named
+ * Level_<digits>.json are indexed; contents are read lazily by level ID. */
 
 const LEVEL_FILE_RE = /^Level_(\d+)\.json$/i;
+const canWrite = typeof window.showDirectoryPicker === 'function' && window.isSecureContext;
+const READONLY_HINT = 'Direct export needs folder access in Chrome or Edge. This browser opened the folder read-only.';
+let folderIndex = new Map();   // level number → FileSystemFileHandle
+let folderName = '';
+let folderRequest = 0;
+const openFolderDocs = new WeakMap();   // handle → doc opened from that file
 
-/** Browses a FileList into a Map(levelNumber → {file, folder}) for direct children only. */
-function indexLevelFolder(files) {
-  const index = new Map();
+async function openFolderPicker() {
+  if (!canWrite) {
+    toast(READONLY_HINT, true);
+    document.getElementById('folderInput').click();
+    return;
+  }
+  const request = ++folderRequest;
+  try {
+    const directory = await window.showDirectoryPicker({ mode: 'readwrite', id: 'hungryfrog-levels' });
+    const index = new Map();
+    for await (const [name, handle] of directory.entries()) {
+      const match = LEVEL_FILE_RE.exec(name);
+      if (handle.kind !== 'file' || !match) continue;
+      const id = Number(match[1]);
+      if (!Number.isSafeInteger(id)) continue;
+      index.set(id, index.has(id) ? null : handle);
+    }
+    if (request !== folderRequest) return;
+    folderIndex = index;
+    folderName = directory.name;
+    const input = document.getElementById('levelNum');
+    input.value = '';
+    setLevelStatus(index.size
+      ? `${folderName} · ${index.size} level IDs`
+      : 'No Level_<ID>.json files in this folder', !index.size);
+    input.focus();
+  } catch (error) {
+    if (request === folderRequest && error.name !== 'AbortError') toast(`Open folder: ${error.message}`, true);
+  }
+}
+
+/** Read-only fallback for browsers without the File System Access API. */
+function handleFolder(fileList) {
+  folderRequest++;
+  folderIndex = new Map();
+  folderName = '';
+  const files = Array.from(fileList || []);
   for (const f of files) {
     const rel = f.webkitRelativePath || f.name;
     const parts = rel.split('/');
-    const folder = parts.length > 1 ? parts[0] : '';
-    if (parts.length > 2) continue; // nested folder, not an index candidate
+    if (parts.length > 2) continue;   // nested folder, not an index candidate
     const m = LEVEL_FILE_RE.exec(parts[parts.length - 1]);
     if (!m) continue;
     const num = Number(m[1]);
-    if (!Number.isSafeInteger(num)) continue;
-    index.set(num, { file: f, folder });
+    if (!Number.isSafeInteger(num) || folderIndex.has(num)) continue;
+    folderIndex.set(num, f);
+    if (!folderName && parts.length > 1) folderName = parts[0];
   }
-  return index;
-}
-
-let folderIndex = new Map();
-let folderName = '';
-let folderRequest = 0;
-const openFolderDocs = new WeakMap();
-
-function openFolderPicker() {
-  document.getElementById('folderInput').click();
+  const input = document.getElementById('levelNum');
+  input.value = '';
+  setLevelStatus(folderIndex.size
+    ? `${folderName} · ${folderIndex.size} levels · read-only (no direct export)`
+    : 'No Level_<ID>.json files in this folder', !folderIndex.size);
+  input.focus();
 }
 
 function setLevelStatus(text, isError = false) {
@@ -2400,20 +2301,64 @@ function setLevelStatus(text, isError = false) {
   status.title = text;
 }
 
-function handleFolder(fileList) {
-  folderRequest++;
-  folderIndex = indexLevelFolder(Array.from(fileList || []));
-  folderName = folderIndex.values().next().value?.folder || '';
-  const input = document.getElementById('levelNum');
-  input.value = '';
-  setLevelStatus(folderIndex.size
-    ? `${folderName} · ${folderIndex.size} levels`
-    : 'No Level_<ID>.json files in this folder', !folderIndex.size);
-  input.focus();
+/** Reads a level file from its handle and opens it (or resumes an identical open copy). */
+async function loadFromHandle(handle) {
+  const request = ++folderRequest;
+  const sourceFolder = folderName;
+  try {
+    const file = await handle.getFile();
+    const text = await file.text();
+    if (request !== folderRequest) return;
+    let open = openFolderDocs.get(handle);
+    if (!open?.handle) {
+      open = null;
+      for (const candidate of state.docs) {
+        if (candidate.handle?.name === handle.name && await handle.isSameEntry(candidate.handle)) {
+          open = candidate;
+          break;
+        }
+      }
+    }
+    if (request !== folderRequest) return;
+    if (open && (open.baseline === text || open.exporting)) {
+      openFolderDocs.set(handle, open);
+      open.name = file.name;
+      state.active = state.docs.indexOf(open);
+      state.selection = null;
+      render();
+      setLevelStatus(`Loaded ${file.name}`);
+      return;
+    }
+    const loaded = loadText(text, file.name);
+    if (!loaded) {
+      setLevelStatus(`Cannot load ${file.name}`, true);
+      return;
+    }
+    loaded.handle = handle;
+    loaded.sourceFolder = sourceFolder;
+    loaded.baseline = text;
+    if (open) {
+      // The file changed on disk: keep the other copy (and its edits) open
+      // but detach it, so exporting it can never overwrite the real file.
+      open.handle = null;
+      open.baseline = null;
+      if (!/ \(bản cũ\)$/.test(open.name)) open.name += ' (bản cũ)';
+    }
+    openFolderDocs.set(handle, loaded);
+    state.docs.push(loaded);
+    state.active = state.docs.length - 1;
+    state.selection = null;
+    render();
+    setLevelStatus(open
+      ? `Reloaded ${file.name} from disk; your earlier edits stay in "${open.name}"`
+      : `Loaded ${file.name}`);
+  } catch (error) {
+    if (request === folderRequest) setLevelStatus(`${handle.name}: ${error.message}`, true);
+  }
 }
 
 async function loadLevelByNumber(value) {
-  const request = ++folderRequest;
+  folderRequest++;
   const id = String(value).trim();
   if (!/^\d+$/.test(id) || !Number.isSafeInteger(Number(id))) {
     setLevelStatus('Enter a numeric level ID', true);
@@ -2424,47 +2369,49 @@ async function loadLevelByNumber(value) {
     return;
   }
   const entry = folderIndex.get(Number(id));
+  if (entry === null) {
+    setLevelStatus(`Có nhiều file cho ID ${id}. Hãy giữ một tên duy nhất trong thư mục nguồn.`, true);
+    return;
+  }
   if (!entry) {
     setLevelStatus(`Level_${id}.json is missing from ${folderName}`, true);
     return;
   }
+  if (canWrite) {
+    await loadFromHandle(entry);
+    return;
+  }
+  // Read-only fallback: the directory input gives sandboxed Files with no handle to writable storage.
   try {
-    let loaded = openFolderDocs.get(entry.file);
-    if (!loaded) {
-      const text = await entry.file.text();
-      if (request !== folderRequest) return;
-      loaded = loadText(text, entry.file.name);
-      if (!loaded) {
-        setLevelStatus(`Cannot load ${entry.file.name}`, true);
-        return;
-      }
-      openFolderDocs.set(entry.file, loaded);
-      state.docs.push(loaded);
-    }
-    state.active = state.docs.indexOf(loaded);
+    const doc = loadText(await entry.text(), entry.name);
+    if (!doc) { setLevelStatus(`Cannot load ${entry.name}`, true); return; }
+    state.docs.push(doc);
+    state.active = state.docs.length - 1;
     state.selection = null;
     render();
-    setLevelStatus(`Loaded ${entry.file.name}`);
+    setLevelStatus(`${entry.name} · read-only copy — ${READONLY_HINT}`);
   } catch (error) {
-    if (request === folderRequest) setLevelStatus(`${entry.file.name}: ${error.message}`, true);
+    setLevelStatus(`${entry.name}: ${error.message}`, true);
+  }
+}
+
+/** Makes a dropped file editable. It has no writable source handle. */
+async function addDroppedFile(file) {
+  if (!/\.json$/i.test(file.name)) return;
+  try {
+    const level = loadText(await file.text(), file.name);
+    if (!level) return;
+    state.docs.push(level);
+    state.active = state.docs.length - 1;
+    state.selection = null;
+    render();
+  } catch (error) {
+    toast(`${file.name}: ${error.message}`, true);
   }
 }
 
 async function handleFiles(fileList) {
-  const loaded = [];
-  for (const file of Array.from(fileList).filter((file) => /\.json$/i.test(file.name))) {
-    try {
-      const level = loadText(await file.text(), file.name);
-      if (level) loaded.push(level);
-    } catch (error) {
-      toast(`${file.name}: ${error.message}`, true);
-    }
-  }
-  if (!loaded.length) return;
-  state.active = state.docs.length;
-  state.docs.push(...loaded);
-  state.selection = null;
-  render();
+  for (const file of Array.from(fileList)) await addDroppedFile(file);
 }
 
 /* Drop anywhere in the window. */
@@ -2493,41 +2440,77 @@ window.addEventListener('drop', (e) => {
   }
 });
 
-/* ── 15. Saving ─────────────────────────────────────────────────── */
+/* ── 15. Export ─────────────────────────────────────────────────── */
 
-/** Formats JSON like Unity's DataLevelIO.ToJson: 4-space indent, Row.Values on one line. */
 function toUnityJson(raw) {
   return JSON.stringify(raw, null, 4) + '\n';
 }
 
-function downloadDoc() {
+let exportInProgress = false;
+
+async function exportDoc() {
   const d = doc();
-  if (!d) return;
-  syncRawGrid(d);
+  if (!d || exportInProgress) return;
+  const handle = d.handle;
+  if (!handle) {
+    showModal('Cần chọn thư mục nguồn', 'Mở thư mục bằng Open folder trên Chrome hoặc Edge rồi tải level theo ID để Export vào file nguồn.');
+    return;
+  }
+  const target = d.sourceFolder ? `${d.sourceFolder}/${handle.name}` : handle.name;
+  if (!window.confirm(`Ghi đè file nguồn ${target}?`)) {
+    setLevelStatus('Đã hủy export');
+    return;
+  }
+
+  const baseline = d.baseline;
+  const saved = JSON.stringify(d.raw);
   const text = toUnityJson(d.raw);
-  const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  const id = Number(d.raw.LevelId) || levelIdFromName(d.name) || 1;
-  a.href = url;
-  a.download = `Level_${id}.json`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
-  d.saved = JSON.stringify(d.raw);
-  d.dirty = false;
-  updateHeader();
-  toast(`Downloaded Level_${id}.json (copy)`);
+  let writable;
+  exportInProgress = true;
+  d.exporting = true;
+  updateButtons();
+  try {
+    if (await handle.requestPermission({ mode: 'readwrite' }) !== 'granted') {
+      setLevelStatus(`Chưa có quyền ghi ${target}`, true);
+      return;
+    }
+    const checkSource = async () => {
+      if (await (await handle.getFile()).text() !== baseline) {
+        throw new Error('File nguồn đã thay đổi bên ngoài editor.');
+      }
+    };
+    await checkSource();
+    writable = await handle.createWritable();
+    await writable.write(text);
+    await checkSource();
+    await writable.close();
+    writable = null;
+    d.baseline = text;
+    d.saved = saved;
+    d.dirty = JSON.stringify(d.raw) !== saved;
+    updateHeader();
+    setLevelStatus(`Đã export ${target}`);
+    toast(`Đã export ${handle.name}`);
+  } catch (error) {
+    if (writable) await writable.abort().catch(() => {});
+    setLevelStatus(`Export thất bại: ${error.message}`, true);
+    toast(error.message, true);
+  } finally {
+    d.exporting = false;
+    exportInProgress = false;
+    updateButtons();
+  }
 }
 
 /* ── 16. Keyboard ───────────────────────────────────────────────── */
 
 window.addEventListener('keydown', (e) => {
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); exportDoc(); return; }
+  if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); openFolderPicker(); return; }
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement && document.activeElement.tagName);
   if (typing) return;
   const d = doc();
-  const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
     e.preventDefault();
     if (d && undo(d)) { state.selection = null; render(); }
@@ -2536,12 +2519,6 @@ window.addEventListener('keydown', (e) => {
   if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) {
     e.preventDefault();
     if (d && redo(d)) { state.selection = null; render(); }
-    return;
-  }
-  if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); downloadDoc(); return; }
-  if (mod && e.key.toLowerCase() === 'o') {
-    e.preventDefault();
-    openFolderPicker();
     return;
   }
   if (!d) return;
@@ -2586,23 +2563,6 @@ window.addEventListener('keydown', (e) => {
 
 /* ── 17. Boot ───────────────────────────────────────────────────── */
 
-/** Switches Lưới / Trong game. Same board, data, tools and hit targets. */
-function setView(view) {
-  if (view !== 'game') view = 'luoi';
-  if (state.view === view) { syncViewSwitch(); return; }
-  state.view = view;
-  syncViewSwitch();
-  renderBoard();
-}
-
-function syncViewSwitch() {
-  document.querySelectorAll('#stageHead .view-switch button').forEach((b) => {
-    const on = b.dataset.view === state.view;
-    b.classList.toggle('on', on);
-    b.setAttribute('aria-pressed', on ? 'true' : 'false');
-  });
-}
-
 function renderLegend() {
   document.getElementById('legendWall').src = ICONS.wall;
   document.getElementById('legendFood').src = pieceImage(TYPE.Food, state.color);
@@ -2631,24 +2591,13 @@ function boot() {
     const d = doc();
     if (d && redo(d)) { state.selection = null; render(); }
   });
-  document.getElementById('btnDownload').addEventListener('click', downloadDoc);
+  document.getElementById('btnExport').addEventListener('click', exportDoc);
   document.getElementById('modalClose').addEventListener('click', () => document.getElementById('modal').classList.remove('on'));
 
   // Ghost follows cursor even when the browser hides the native drag image.
   window.addEventListener('dragover', (e) => { if (state.drag) moveGhost(e.clientX, e.clientY); });
 
   window.addEventListener('resize', () => { if (doc()) renderBoard(); });
-
-  // View switch: click, or V to toggle. Does not touch the loaded level.
-  document.querySelectorAll('#stageHead .view-switch button').forEach((b) => {
-    b.addEventListener('click', () => setView(b.dataset.view));
-  });
-  window.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const tag = (e.target && e.target.tagName) || '';
-    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-    if (e.key === 'v' || e.key === 'V') { e.preventDefault(); setView(state.view === 'game' ? 'luoi' : 'game'); }
-  });
 
   // Warn before leaving with unsaved edits.
   window.addEventListener('beforeunload', (e) => {
@@ -2658,7 +2607,6 @@ function boot() {
   wireBoard();
   renderPalettes();
   renderLegend();
-  syncViewSwitch();
   render();
 }
 
