@@ -488,6 +488,7 @@
   .card .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0; }
   .card .chips .chip { cursor: pointer; }
   .card .chips .chip.off { opacity: .35; text-decoration: line-through; }
+  .card .chips .chip.disabled { cursor: not-allowed; opacity: .3; }
   .queue-editor { display: grid; gap: 6px; }
   .queue-item { border: 1px solid #424e4b; border-radius: 5px; padding: 5px; }
   .queue-item summary { cursor: pointer; line-height: 1.45; }
@@ -506,6 +507,59 @@
   .cell .mechanic-badge[aria-pressed="true"], .cell .piece-target[aria-pressed="true"] { outline: 2px solid #ffd94a; }
   .cell .piece-target { pointer-events: auto; cursor: pointer; }
   .cell.sel .piece-target[aria-pressed="false"] { outline: none; }
+
+  /* ── Covered cells: the piece stays visible, the mechanic sits in a corner ── */
+  /* A wrapper (Ice / Barrel / Lock) tints and rings the cell instead of hiding it. */
+  .cell.wrapped::before {
+    content: ''; position: absolute; inset: 0; border-radius: 9px; pointer-events: none;
+    z-index: 1; background: var(--wrap-tint, transparent);
+    box-shadow: inset 0 0 0 2.5px var(--wrap-ring, #ffffff66);
+  }
+  .cell.wrapped .ico { position: relative; z-index: 2; }
+  .cell.wrapped.hidden-piece .ico { opacity: .92; }
+  /* Region mechanics (BigBox / Elevator / Curtain) own an area, not one cell. */
+  .cell .overlay { z-index: 3; }
+  .cell.region-edge .overlay { border-style: solid; border-width: 2px; }
+  .cell.region-inner .overlay { border-color: transparent !important; opacity: .28 !important; }
+  .cell .region-count {
+    position: absolute; z-index: 6; left: 1px; bottom: 1px;
+    font-size: 8.5px; font-weight: 900; letter-spacing: .2px;
+    padding: 0 3px; border-radius: 3px;
+    background: #0b1216e6; border: 1px solid #ffffff2b; pointer-events: none;
+  }
+  /* Stacked queued pieces inside a BigBox / Elevator cell. */
+  .cell .stack {
+    position: absolute; z-index: 2; inset: 0;
+    display: flex; flex-wrap: wrap; align-content: center; justify-content: center;
+    gap: 1px; padding: 12% 12%; pointer-events: none;
+  }
+  .cell .stack img { width: 42%; height: 42%; object-fit: contain; }
+  .cell .stack .more {
+    position: absolute; right: 1px; bottom: 1px;
+    font-size: 8.5px; font-weight: 900; color: #e8f4e0;
+    background: #0b1216e6; border-radius: 3px; padding: 0 3px; border: 1px solid #ffffff2b;
+  }
+
+  /* ── Connections: lines drawn between linked pieces ── */
+  #board { position: relative; }
+  #linkLayer {
+    position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: visible;
+  }
+  #linkLayer line { stroke-width: 2.5; stroke-linecap: round; }
+  #linkLayer line.dim { opacity: .5; }
+  #linkLayer line.focus { stroke-width: 4; filter: drop-shadow(0 0 3px #34d399cc); }
+  #linkLayer circle { r: 3.5; }
+  .cell .group-num {
+    position: absolute; z-index: 6; left: 1px; top: 1px;
+    font-size: 8.5px; font-weight: 900; color: #052e22;
+    background: #34d399; border-radius: 3px; padding: 0 3px;
+    border: 1px solid #0b1216; pointer-events: none;
+  }
+  .cell.link-focus::after { box-shadow: inset 0 0 0 3px #34d399 !important; }
+  .cell.key-focus::after { box-shadow: inset 0 0 0 3px #ffd35c !important; }
+  .cell .paramtag.layers {
+    color: #eaf6ff; background: #123a55e6; border: 1px solid #7cc4f0aa;
+  }
 
   /* ── Board size: numeric width × height + one corner resizer ── */
   .dims {
@@ -572,8 +626,48 @@
   .ov-cell .ov-tag {
     position: absolute; left: 1px; top: 0; font-size: 8px; color: #cbd5e1; pointer-events: none;
   }
+  .ov-cell .ov-stack {
+    position: absolute; right: 1px; bottom: 0; font-size: 8.5px; font-weight: 900;
+    color: #eaf6ff; background: #0b1216e6; border-radius: 3px; padding: 0 3px;
+    border: 1px solid #ffffff2b; pointer-events: none;
+  }
+  /* Wrapper / key badge on a floor-2 cell, mirroring the board's corner badge. */
+  .ov-cell .ov-wrap {
+    position: absolute; right: 1px; top: 1px; width: 42%; height: 42%;
+    object-fit: contain; pointer-events: none;
+    background: #0b1216cc; border-radius: 3px; padding: 1px;
+  }
   .ov-note { padding: 2px 8px 8px; font-size: 10.5px; color: var(--muted); }
   .ov-note.err { color: #ffd35c; }
+
+  /* ── Queued contents as a sprite row (pipes, glass pipes, big boxes) ── */
+  .queue-strip {
+    display: flex; flex-wrap: wrap; gap: 5px; align-items: stretch;
+    margin: 4px 0 6px; padding: 5px; border-radius: 8px;
+    background: #0d1611; border: 1px solid var(--line);
+  }
+  .queue-strip .qs {
+    position: relative; width: 42px; border-radius: 7px; padding: 2px;
+    border: 1px solid #34424a; background: #16211d; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 1px;
+  }
+  .queue-strip .qs:hover { border-color: var(--lime2); }
+  .queue-strip .qs.active { border-color: var(--gold); box-shadow: 0 0 0 2px #ffd35c44; }
+  .queue-strip .qs img { width: 30px; height: 30px; object-fit: contain; pointer-events: none; }
+  .queue-strip .qs .qs-pos {
+    font-size: 9px; font-weight: 800; color: #9dc7e8; font-variant-numeric: tabular-nums;
+  }
+  .queue-strip .qs .qs-id { font-size: 8.5px; color: var(--muted); }
+  .queue-strip .qs .qs-wrap {
+    position: absolute; right: 1px; top: 1px; width: 15px; height: 15px;
+    border-radius: 3px; background: #0b1216cc; padding: 1px;
+  }
+  .queue-strip .qs .qs-key {
+    position: absolute; left: 1px; top: 1px; font-size: 8.5px; font-weight: 900;
+    color: var(--gold); background: #0b1216e6; border-radius: 3px; padding: 0 3px;
+    border: 1px solid #ffd35c55; pointer-events: none;
+  }
+  .queue-strip .qs-empty { color: var(--muted); font-size: 10.5px; padding: 3px 4px; }
 
   /* ── Food balance (2 foods per frog, per colour) ── */
   .bal-row {
@@ -615,6 +709,7 @@
     </div>
     <button id="btnUndo" title="Undo (Ctrl+Z)">↶ Undo</button>
     <button id="btnRedo" title="Redo (Ctrl+Y)">↷ Redo</button>
+    <button id="btnReveal" title="Hiện quân ẩn — hiện loại và màu thật của ếch/thức ăn ẩn thay vì dấu ?">👁 Hiện quân ẩn</button>
     <button id="btnExport" class="primary" title="Write the edited level back into its source file (Ctrl+S)">💾 Export</button>
   </header>
 
@@ -1319,9 +1414,10 @@ const GAME_PIECE_ART = {
   ]
 };
 
-function pieceImage(type, colorId) {
-  if (type === TYPE.FrogHidden) return ICONS.frogHidden;
-  if (type === TYPE.FoodHidden) return ICONS.foodHidden;
+/** `reveal` shows a hidden piece as the frog/food it really is. */
+function pieceImage(type, colorId, reveal = false) {
+  if (type === TYPE.FrogHidden) return reveal ? pieceImage(TYPE.Frog, colorId) : ICONS.frogHidden;
+  if (type === TYPE.FoodHidden) return reveal ? pieceImage(TYPE.Food, colorId) : ICONS.foodHidden;
   const images = type === TYPE.Frog ? GAME_PIECE_ART.frog : GAME_PIECE_ART.food;
   return 'data:image/webp;base64,' + (images[colorId] ?? images[3]);
 }
@@ -1332,7 +1428,8 @@ function artKeyFor(v, ico) {
   if (m === TYPE.Pipe) return 'pipe';
   if (m === TYPE.GlassPipe) return 'glassPipe';
   if (m === TYPE.Frog || m === TYPE.Food || m === TYPE.FrogHidden || m === TYPE.FoodHidden) {
-    return TYPE_NAME[m];
+    // Nothing is registered for the hidden types: they draw from the icon set.
+    return m === TYPE.FrogHidden || m === TYPE.FoodHidden ? null : TYPE_NAME[m];
   }
   if (m === TYPE.Ice || m === TYPE.Lock || m === TYPE.KeyNormal) return null;
   if (m === TYPE.Lock) return 'lock';
@@ -1340,7 +1437,11 @@ function artKeyFor(v, ico) {
   if (m === TYPE.KeyNormal) return 'keyNormal';
   if (m === TYPE.ExpandBox) return 'expandBox';
   if (m === TYPE.Rocket) return 'rocket';
+  // Layers 2+ look up their own art: a banded crate is a different object.
+  if (m === TYPE.Barrel) return ico && ico.layered ? 'barrelLayered' : 'barrel';
   if (m === TYPE.BombWall) return ico && ico.bomb ? 'bombWallBomb' : 'bombWall';
+  // Elevator is a region mechanic: it draws ICON_ELEVATOR_DOOR, not baked art.
+  if (m === TYPE.Elevator) return null;
   return TYPE_NAME[m] || null;
 }
 
@@ -1369,34 +1470,88 @@ const boardCrate = svgData(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0
   <path d="M7 12v43h50" fill="none" stroke="#af9634" stroke-width="3"/>
 </svg>`);
 
+/* Distinct art for covered mechanics.
+ * Every mechanic that sits over a piece draws its own corner icon, so the piece
+ * underneath stays visible in the middle of the cell. A multi-layer box (param
+ * >= 2) is a different object from a plain one: steel-banded crate vs plain wood. */
+const boxCrate = (bands) => svgData(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="7" y="12" width="50" height="41" rx="7" fill="${bands ? '#c98a3c' : '#d9a05b'}" stroke="#6b3f14" stroke-width="2"/>
+  <path d="M13 18H51V47H13Z" fill="${bands ? '#9c672a' : '#b47b3c'}"/>
+  <path d="m13 18 38 29m0-29L13 47" stroke="${bands ? '#b8803c' : '#c9944f'}" stroke-width="8"/>
+  ${bands ? '<rect x="5" y="22" width="54" height="6" rx="3" fill="#8fa6bd" stroke="#42566b" stroke-width="1.4"/>' : ''}
+  ${bands ? '<rect x="5" y="38" width="54" height="6" rx="3" fill="#8fa6bd" stroke="#42566b" stroke-width="1.4"/>' : ''}
+</svg>`);
+
+const ICON_BOX = boxCrate(false);
+const ICON_BOX_LAYERED = boxCrate(true);
+
+/** Elevator door: two sliding leaves in a frame, nothing like a pipe's barrel. */
+const ICON_ELEVATOR_DOOR = svgData(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect x="8" y="7" width="48" height="50" rx="6" fill="#2b3440" stroke="#8b9aab" stroke-width="2.4"/>
+  <rect x="14" y="13" width="17" height="38" rx="3" fill="#aebbc9" stroke="#57687a" stroke-width="1.6"/>
+  <rect x="33" y="13" width="17" height="38" rx="3" fill="#aebbc9" stroke="#57687a" stroke-width="1.6"/>
+  <path d="M31 13v38" stroke="#3d4b5a" stroke-width="2.6"/>
+  <path d="M22 32h-4m28 0h-4" stroke="#f8fafc" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="32" cy="11" r="2.6" fill="#fbbf24"/>
+</svg>`);
+
 function iconFor(v) {
   const m = P.mechanic(v);
   if (m === TYPE.Wall) return null;
   if (m === TYPE.Empty) return null;
-  if (m >= 1 && m <= 4) return { src: pieceImage(m, P.color(v)), kind: m };
+  if (m >= 1 && m <= 4) return { src: pieceImage(m, P.color(v), state.reveal), kind: m };
   if (m === TYPE.Pipe || m === TYPE.GlassPipe) {
     const u = P.unpackPipe(v);
     return { src: u.glass ? ICONS.glassPipe : ICONS.pipe, dir: u.dir };
   }
   if (m === TYPE.Ice || m === TYPE.Barrel || m === TYPE.Lock) {
     const u = P.unpackWrapped(v);
+    // The piece inside follows the same resolver as every other view, so
+    // "Hiện quân ẩn" reveals Ice / Barrel / Lock contents too.
+    const inner = pieceArtFor(innerPiece(v));
     if (m === TYPE.Barrel) {
-      return { src: pieceImage(u.inner, u.color), wrap: mechanicArt('barrel') || boardCrate,
-        param: Math.max(1, u.param) };
+      // Layers 2+ are a different object, not a decorated one: banded crate.
+      return { src: inner, wrap: mechanicArt('barrel') || boardCrate,
+        param: Math.max(1, u.param), layered: u.param > 1 };
     }
-    const inner = pieceImage(u.inner, u.color);
     const wrap = m === TYPE.Ice ? mechanicArt('ice') || ICONS.ice : mechanicArt('lock') || ICONS.locked;
-    return { src: inner, wrap, param: u.param };
+    return { src: inner, wrap, param: u.param, keyId: m === TYPE.Lock ? u.param : undefined };
   }
   if (m === TYPE.Key) return { src: ICONS.key, keyId: P.unpackKey(v).keyId };
-  if (m === TYPE.KeyNormal) return { src: pieceImage(TYPE.Frog, P.color(v)), wrap: mechanicArt('key') || ICONS.key, keyId: P.unpackKeyNormal(v).keyId };
+  if (m === TYPE.KeyNormal) {
+    const u = P.unpackKeyNormal(v);
+    return { src: pieceArtFor(innerPiece(v)), wrap: mechanicArt('key') || ICONS.key, keyId: u.keyId };
+  }
   if (m === TYPE.ExpandBox) return { src: ICONS.expandBox };
   if (m === TYPE.Rocket) return { src: ICONS.rocket };
   if (m === TYPE.BombWall) return { src: ICONS.bombWall, bomb: P.unpackBombWall(v).hasBomb };
-  if (m === TYPE.Elevator) return { src: ICONS.elevator };
+  if (m === TYPE.Elevator) return { src: ICON_ELEVATOR_DOOR };
   if (m === TYPE.BigBox) return { src: ICONS.bigBox };
   if (m === TYPE.Curtain) return { src: ICONS.curtain };
   return { src: ICONS.food };
+}
+
+/* ── Hidden pieces: show the real piece, or the "?" face when hidden ──
+ * A hidden frog/food is still a frog/food to the level designer: what is
+ * hidden is only which of the two it is. "Hiện quân ẩn" swaps the "?" face for
+ * the real sprite, so the board can be checked without unpacking every cell. */
+
+const HIDDEN_RING = { [TYPE.FrogHidden]: '#38bdf8', [TYPE.FoodHidden]: '#fbbf24' };
+
+/** Corner glyph: F for a hidden frog, C for hidden food (thức ăn). */
+function hiddenLetter(type) { return type === TYPE.FrogHidden ? 'F' : 'C'; }
+
+/** The "?" face for a hidden piece, labelled F/C and ringed in its family colour. */
+function hiddenIcon(type) {
+  const letter = hiddenLetter(type);
+  const ring = HIDDEN_RING[type];
+  return svgData(SVG_HEAD('#1b2029', `
+    <path d="M8 13 Q8 8 13 8 H51 Q56 8 56 13 V51 Q56 56 51 56 H13 Q8 56 8 51 Z"
+          fill="#3b4657" stroke="#93a3b8" stroke-width="2.6" stroke-dasharray="7 4"/>
+    <text x="32" y="43" text-anchor="middle" font-family="Inter,sans-serif" font-weight="800" font-size="30" fill="#e2e8f0">?</text>
+    <circle cx="32" cy="32" r="27" fill="none" stroke="${ring}" stroke-width="3" stroke-dasharray="6 4"/>
+    <rect x="3" y="3" width="17" height="15" rx="4" fill="${ring}" stroke="#0b0f16" stroke-width="1.4"/>
+    <text x="11.5" y="14.6" text-anchor="middle" font-family="Inter,sans-serif" font-weight="900" font-size="11" fill="#0b0f16">${letter}</text>`));
 }
 
 /* ── 5. Document model — raw JSON + derived grid ─────────────────── */
@@ -1704,7 +1859,15 @@ function valueForTool(tool, color, id, raw, opts = {}) {
     case 'object': return P.packObject(tool.type, color, id);
     case 'plain': return tool.type;
     case 'pipe': return P.packPipe(id, opts.dir ?? DIR.Up, tool.glass);
-    case 'wrapper': return P.packWrapped(tool.type, opts.inner ?? TYPE.Frog, color, opts.param ?? 1, id);
+    // A wrapper's `param` slot carries different meaning per mechanic: the layer
+    // count for Ice/Barrel, but the KeyId for Lock. `opts.keyId` therefore wins
+    // for Lock, so a chosen KeyId reaches the cell instead of defaulting to 1.
+    case 'wrapper': {
+      const param = tool.type === TYPE.Lock
+        ? (opts.keyId ?? opts.param ?? 1)
+        : (opts.param ?? 1);
+      return P.packWrapped(tool.type, opts.inner ?? TYPE.Frog, color, param, id);
+    }
     case 'key': return P.packKey(opts.keyId ?? 1, id);
     case 'keyNormal': return P.packKeyNormal(opts.keyId ?? 1, color, id);
     case 'expandBox': return P.packSimple(TYPE.ExpandBox, id);
@@ -1953,6 +2116,21 @@ function groupCellType(group) {
   return group === 'bombwall' ? TYPE.BombWall : null;
 }
 
+/** True when a packed cell value's mechanic may belong to the group (Connect holds frogs / foods). */
+function groupAcceptsMechanic(group, m) {
+  const want = groupCellType(group);
+  return want !== null ? m === want : (m >= 1 && m <= 4);
+}
+
+/**
+ * True when a cell value matches the group's cell type. Group members are stored
+ * by bare ID, so other cell types can carry the same ID; every reader (links,
+ * badges, inspector) uses this so a colliding ID is never treated as a member.
+ */
+function groupAcceptsValue(group, v) {
+  return groupAcceptsMechanic(group, P.mechanic(v));
+}
+
 function groupMemberIds(entry) {
   return Array.isArray(entry?.ListIDObjects) ? entry.ListIDObjects : [];
 }
@@ -1979,10 +2157,10 @@ function ensureGroupEntry(doc, group, opts = {}) {
 /** Picks board cells for a group: ids must match the group's cell type and may not repeat. */
 function canPickForGroup(doc, group, c, r) {
   const v = getCell(doc, c, r);
-  const m = P.mechanic(v);
   const want = groupCellType(group);
-  if (want !== null && m !== want) return { ok: false, why: `needs a ${TYPE_NAME[want]} cell` };
-  if (want === null && !(m >= 1 && m <= 4)) return { ok: false, why: 'Connect groups hold frogs / foods' };
+  if (!groupAcceptsValue(group, v)) {
+    return { ok: false, why: want !== null ? `needs a ${TYPE_NAME[want]} cell` : 'Connect groups hold frogs / foods' };
+  }
   return { ok: true, id: P.id(v), value: v };
 }
 
@@ -2282,6 +2460,9 @@ const state = {
   resize: null,            // { rows, cols, doc } live corner-drag preview; null when idle
   dimsDraft: null,         // { cols: string, rows: string } numeric width/height being typed
   overview: null,          // elevator ID opened in the underground overview
+  reveal: false,           // "Hiện quân ẩn": draw hidden pieces as the real piece
+  linkFocus: null,         // connection group index whose links are emphasised
+  keyFocus: null,          // KeyId whose locks / keys are emphasised
 };
 
 function doc() { return state.docs[state.active] || null; }
@@ -2429,6 +2610,116 @@ function boardBadge(src, label, part, pressed = false) {
   return badge;
 }
 
+/* Shared names so the board, the mechanics list and floor 2 label a region
+ * with the same words. */
+const REGION_LABEL = { elevator: 'ELEVATOR', curtain: 'CURTAIN', bigbox: 'BIGBOX' };
+
+/** KeyId a cell takes part in, or null: Key (9) and Lock (10) pair by KeyId;
+ *  KeyFrog (11) carries the frog and the same KeyId. */
+function keyIdOf(v) {
+  const m = P.mechanic(v);
+  if (m === TYPE.Key) return P.unpackKey(v).keyId;
+  if (m === TYPE.Lock) return P.unpackWrapped(v).param;
+  if (m === TYPE.KeyNormal) return P.unpackKeyNormal(v).keyId;
+  return null;
+}
+
+/* ── The one inner-piece resolver ─────────────────────────────────
+ * A packed value can carry a piece either directly (Frog / Food / FrogHidden /
+ * FoodHidden), wrapped inside Ice / Barrel / Lock, or as a KeyFrog (a frog
+ * holding a key). The board, the BigBox cells, the elevator floor and every
+ * queued-piece list must all read it the same way, so they all call innerPiece.
+ *
+ * Returns { type, color, wrap, keyId, isPiece }:
+ *   type   the piece to draw (Frog / Food / FrogHidden / FoodHidden)
+ *   color  the piece's colour id
+ *   wrap   the mechanic covering it, or null
+ *   keyId  KeyId when the value carries one (Lock / KeyFrog), else null
+ *   isPiece whether anything should be drawn at all */
+
+function innerPiece(v) {
+  const n = Number(v);
+  const m = P.mechanic(n);
+  if (m === TYPE.Frog || m === TYPE.Food || m === TYPE.FrogHidden || m === TYPE.FoodHidden) {
+    return { type: m, color: Math.max(0, P.color(n)), wrap: null, keyId: null, isPiece: true };
+  }
+  if (m === TYPE.Ice || m === TYPE.Barrel || m === TYPE.Lock) {
+    const u = P.unpackWrapped(n);
+    const inner = u.inner >= TYPE.Frog && u.inner <= TYPE.FoodHidden ? u.inner : TYPE.Frog;
+    return {
+      type: inner, color: Math.max(0, u.color), wrap: m,
+      keyId: m === TYPE.Lock ? u.param : null, isPiece: true,
+    };
+  }
+  if (m === TYPE.KeyNormal) {
+    // A KeyFrog is a frog that also carries a key.
+    const u = P.unpackKeyNormal(n);
+    return { type: TYPE.Frog, color: Math.max(0, u.color), wrap: TYPE.Key, keyId: u.keyId, isPiece: true };
+  }
+  return { type: m, color: Math.max(0, P.color(n)), wrap: null, keyId: null, isPiece: false };
+}
+
+/** Sprite URL for a piece, honouring the "Hiện quân ẩn" view option. */
+function pieceArtFor(piece) {
+  const reveal = state.reveal
+    && (piece.type === TYPE.FrogHidden || piece.type === TYPE.FoodHidden);
+  return pieceImage(piece.type, piece.color, reveal);
+}
+
+/* ── Connection links drawn straight onto the board ────────────────
+ * DataConnections groups pieces by ID; the lines make "what is connected to
+ * what" visible without reading the inspector. When one group is focused its
+ * lines thicken and the rest dim, which separates neighbouring groups. */
+function drawConnectionLines(d, cs) {
+  const board = document.getElementById('board');
+  if (!board) return;
+  board.querySelector('#linkLayer')?.remove();
+  const groups = (d.raw.DataConnections || []).filter(isPlainObject);
+  if (!groups.length) return;
+  const { rows, cols } = gridSize(d.grid);
+  const layer = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  layer.id = 'linkLayer';
+  // Cell pitch is (cell + grid gap 3px); the board's own box gives the extent.
+  layer.setAttribute('width', Math.max(0, cols * (cs + 3) - 3));
+  layer.setAttribute('height', Math.max(0, rows * (cs + 3) - 3));
+  layer.setAttribute('viewBox', `0 0 ${Math.max(1, cols * (cs + 3) - 3)} ${Math.max(1, rows * (cs + 3) - 3)}`);
+  const svgEl = (tag, attrs) => {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [k, val] of Object.entries(attrs)) node.setAttribute(k, String(val));
+    return node;
+  };
+  let drawn = 0;
+  // Members are bare IDs, so a wall / pipe on the board can share one. Only
+  // Connect-eligible cells (groupCandidateCells) may be endpoints.
+  const eligible = groupCandidateCells(d, 'connection');
+  groups.forEach((group, index) => {
+    const ids = (group.ListIDObjects || []).map(Number);
+    const pts = ids.map(id => eligible.get(id)).filter(Boolean);
+    if (pts.length < 2) return;
+    const focused = state.linkFocus === index;
+    const hue = `hsl(${(index * 67) % 360} 72% 58%)`;
+    // Chain the members in the order the group lists them.
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const line = svgEl('line', {
+        x1: a.c * (cs + 3) + cs / 2, y1: a.r * (cs + 3) + cs / 2,
+        x2: b.c * (cs + 3) + cs / 2, y2: b.r * (cs + 3) + cs / 2,
+        stroke: focused ? '#34d399' : hue,
+        class: focused ? 'focus' : 'dim',
+      });
+      layer.appendChild(line);
+      drawn++;
+    }
+    if (focused) for (const p of pts) {
+      layer.appendChild(svgEl('circle', {
+        cx: p.c * (cs + 3) + cs / 2, cy: p.r * (cs + 3) + cs / 2, fill: '#34d399', stroke: '#052e22',
+      }));
+    }
+  });
+  if (!drawn) return;
+  board.appendChild(layer);
+}
+
 function renderBoard() {
   const d = doc();
   const board = document.getElementById('board');
@@ -2478,7 +2769,12 @@ function renderBoard() {
       cell.dataset.c = c;
       cell.dataset.r = r;
       cell.dataset.tag = `${c},${r}`;
-      cell.title = `(${c},${r}) — ${TYPE_NAME[m] ?? 'Unknown'}${m > 0 || m === -1 ? ' · value ' + v : ''}`;
+      // A cell covered by a region mechanic is Empty in the grid but not empty
+      // to the designer: name the region so hovering explains what is drawn.
+      const region = ov ? `${REGION_LABEL[ov.kind]} #${Number(ov.obj.ID)}` : null;
+      cell.title = region
+        ? `(${c},${r}) — ${region} (${ov.kind})`
+        : `(${c},${r}) — ${TYPE_NAME[m] ?? 'Unknown'}${m > 0 || m === -1 ? ' · value ' + v : ''}`;
       if (m === TYPE.Wall) cell.classList.add('wall');
       if (m === TYPE.Empty) cell.classList.add('empty');
       if (m === TYPE.Food) {
@@ -2500,32 +2796,55 @@ function renderBoard() {
         cell.classList.add('sel');
       }
       const gid = P.id(v);
-      if (gid > 0) {
-        const refs = groupsReferencing(d, gid);
-        if (refs.some(x => x.group === 'connection')) {
-          cell.classList.add('group-a');
-          const ref = refs.find(x => x.group === 'connection');
-          const link = boardBadge(mechanicArt('connect'), 'Chỉnh nhóm liên kết', 'connection');
-          link.dataset.index = ref.index;
-          cell.appendChild(link);
-        }
-        if (m === TYPE.BombWall && refs.some(x => x.group === 'bombwall')) cell.classList.add('group-b');
-        if (state.pick) cell.classList.add('pick-on');
+      const refs = gid > 0 ? groupsReferencing(d, gid) : [];
+      // A Connect group lists bare IDs, which other cell types can share, so a
+      // badge only shows on cells the group's picker would actually accept.
+      const connRef = groupAcceptsValue('connection', v) ? refs.find(x => x.group === 'connection') : null;
+      if (connRef) {
+        cell.classList.add('group-a');
+        if (state.linkFocus === connRef.index) cell.classList.add('link-focus');
+        const link = boardBadge(mechanicArt('connect'), `Chỉnh nhóm liên kết #${connRef.index + 1}`, 'connection');
+        link.dataset.index = connRef.index;
+        cell.appendChild(link);
+        const num = document.createElement('div');
+        num.className = 'group-num';
+        num.textContent = String(connRef.index + 1);
+        cell.appendChild(num);
       }
+      if (m === TYPE.BombWall && refs.some(x => x.group === 'bombwall')) cell.classList.add('group-b');
+      if (state.pick) cell.classList.add('pick-on');
+
+      // Lock/Key KeyId focus: every piece sharing the focused KeyId lights up.
+      const cellKeyId = keyIdOf(v);
+      if (state.keyFocus != null && cellKeyId === state.keyFocus) cell.classList.add('key-focus');
 
       const ico = iconFor(v);
       if (ico && ico.src) {
-        const hasPiece = m <= TYPE.FoodHidden || P.isWrapper(m) || m === TYPE.KeyNormal;
-        const art = artForCell(v, ico) || ico.src;
+        const piece = innerPiece(v);
+        const hasPiece = piece.isPiece;
         const selectedPart = state.selection?.c === c && state.selection?.r === r ? state.selection.part : null;
+        const hiddenPiece = piece.type === TYPE.FrogHidden || piece.type === TYPE.FoodHidden;
+        if (piece.wrap) {
+          // Tint + ring the cell so the piece inside stays readable under the mechanic.
+          const named = COLORS[piece.color]?.hex || '#94a3b8';
+          cell.classList.add('wrapped');
+          if (hiddenPiece) cell.classList.add('hidden-piece');
+          cell.style.setProperty('--wrap-ring',
+            piece.wrap === TYPE.Ice ? '#c8ecff' : piece.wrap === TYPE.Lock ? '#a9b6c6' : named);
+          cell.style.setProperty('--wrap-tint', piece.wrap === TYPE.Ice ? '#7fd4ff42'
+            : piece.wrap === TYPE.Lock ? '#0f172a3d'
+              : (named.length === 7 ? named + '2b' : '#d9a05b2b'));
+        }
+        // Hidden pieces already resolve to the "?" face or the real sprite inside
+        // iconFor; a Barrel keeps its crate in the corner with the piece centred.
+        const art = m === TYPE.Barrel ? ico.src : (artForCell(v, ico) || ico.src);
         if (hasPiece) {
           const img = el('img', 'ico');
           img.src = art;
           img.alt = '';
           img.draggable = false;
-          if (ico.kind === TYPE.Frog) img.dataset.kind = 'frog';
-          else if (ico.kind === TYPE.Food) img.dataset.kind = 'food';
-          if (ico.wrap || ov || cell.classList.contains('group-a')) {
+          if (piece.type === TYPE.Frog || piece.type === TYPE.Food) img.dataset.kind = TYPE_NAME[piece.type].toLowerCase();
+          if (piece.wrap || ov || connRef || hiddenPiece) {
             img.classList.add('piece-target');
             img.dataset.targetPart = 'piece';
             img.setAttribute('role', 'button');
@@ -2541,15 +2860,16 @@ function renderBoard() {
           cell.appendChild(img);
         }
         if (ico.wrap || !hasPiece) {
-          const badge = boardBadge(ico.wrap || art, `Chỉnh ${TYPE_NAME[m]}`, 'mechanic', selectedPart === 'mechanic');
+          const badgeSrc = m === TYPE.Barrel ? (ico.layered ? ICON_BOX_LAYERED : ICON_BOX) : ico.wrap || art;
+          const badge = boardBadge(badgeSrc, `Chỉnh ${TYPE_NAME[m]}`, 'mechanic', selectedPart === 'mechanic');
           if (ico.dir !== undefined) badge.children[0].style.transform = `rotate(${[-90, 90, 180, 0][ico.dir] || 0}deg)`;
-          if (m === TYPE.Barrel && ico.param > 1) badge.classList.add('multi-layer');
+          if (ico.layered) badge.classList.add('multi-layer');
           if (ico.bomb === false) badge.style.filter = 'saturate(.35) brightness(.85)';
           cell.appendChild(badge);
         }
         if (ico.param !== undefined) {
           const t = document.createElement('div');
-          t.className = 'paramtag';
+          t.className = 'paramtag' + (ico.layered ? ' layers' : '');
           t.textContent = '×' + ico.param;
           cell.appendChild(t);
         }
@@ -2581,19 +2901,68 @@ function renderBoard() {
       }
 
       if (ov) {
+        // The area is drawn as a thin border on its rim only, so pieces sitting
+        // under a BigBox / Elevator / Curtain stay visible inside it.
         const ring = document.createElement('div');
         ring.className = 'overlay';
-        ring.style.borderColor = ov.kind === 'elevator' ? '#cbd5e1' : ov.kind === 'curtain' ? '#a78bfa' : '#fbbf24';
-        if (!(state.selection && state.selection.overlay === ov.kind && state.selection.id === Number(ov.obj.ID))) ring.style.opacity = '.55';
+        const color = ov.kind === 'elevator' ? '#cbd5e1' : ov.kind === 'curtain' ? '#a78bfa' : '#fbbf24';
+        ring.style.borderColor = color;
+        const atEdge = !inRegion(ov.obj, c, r - 1) || !inRegion(ov.obj, c, r + 1)
+          || !inRegion(ov.obj, c - 1, r) || !inRegion(ov.obj, c + 1, r);
+        const isActive = state.selection && state.selection.overlay === ov.kind
+          && state.selection.id === Number(ov.obj.ID);
+        cell.classList.add(atEdge ? 'region-edge' : 'region-inner');
+        // Inner cells fade to a whisper; rim cells hold the readable outline.
+        ring.style.opacity = !atEdge ? '.18' : isActive ? '1' : '.55';
+        // BigBox cells hold their queued pieces per cell: show them, not the cell value.
+        if (ov.kind === 'bigbox') {
+          const held = (ov.obj.ListObjects || []).filter(it => it
+            && Number(it.X) === c - Number(ov.obj.Position?.X)
+            && Number(it.Y) === r - Number(ov.obj.Position?.Y));
+          if (held.length) {
+            const stack = el('div', 'stack');
+            for (const item of held.slice(0, 4)) {
+              const img = el('img');
+              const qv = Number(item.Id);
+              const piece = innerPiece(qv);
+              img.src = piece.isPiece ? pieceArtFor(piece) : pieceImage(TYPE.Food, 0);
+              img.alt = '';
+              img.draggable = false;
+              img.title = `${TYPE_NAME[piece.type] ?? '?'} · ${COLORS[piece.color]?.name ?? ''}`
+                + (piece.wrap ? ` · trong ${TYPE_NAME[piece.wrap]}` : '')
+                + (piece.keyId != null ? ` · KeyId ${piece.keyId}` : '')
+                + ` · #${P.id(qv)}`;
+              stack.appendChild(img);
+            }
+            if (held.length > 4) stack.appendChild(el('span', 'more', `+${held.length - 4}`));
+            cell.appendChild(stack);
+            cell.title += ` · ${held.length} quân trong thùng`;
+          }
+        }
         cell.appendChild(ring);
         if (c === Number(ov.obj.Position && ov.obj.Position.X) && r === Number(ov.obj.Position && ov.obj.Position.Y)) {
-          const art = mechanicArt(ov.kind === 'bigbox' ? 'bigBox' : ov.kind);
-          if (art) cell.appendChild(boardBadge(art, `Chỉnh ${ov.kind} #${ov.obj.ID}`, 'region'));
+          // The Elevator uses the same door icon here as on floor 2, so the two
+          // views of one mechanic read alike. Registered MechanicArt still wins
+          // for BigBox / Curtain.
+          const art = ov.kind === 'elevator'
+            ? ICON_ELEVATOR_DOOR
+            : (mechanicArt(ov.kind === 'bigbox' ? 'bigBox' : ov.kind) || null);
+          if (art) cell.appendChild(boardBadge(art, `${REGION_LABEL[ov.kind]} #${ov.obj.ID} · ${ov.kind}`, 'region'));
           const lab = document.createElement('div');
           lab.className = 'overlay-label';
-          lab.style.color = ring.style.borderColor;
-          lab.textContent = `${ov.kind === 'bigbox' ? 'BIGBOX' : ov.kind.toUpperCase()} #${Number(ov.obj.ID)}`;
+          lab.style.color = color;
+          lab.textContent = `${REGION_LABEL[ov.kind]} #${Number(ov.obj.ID)}`;
           cell.appendChild(lab);
+        }
+        const area = ov.kind === 'bigbox'
+          ? (ov.obj.ListObjects || []).length
+          : ov.kind === 'elevator' ? (ov.obj.ListObjects || []).length : null;
+        if (area != null && area > 0) {
+          const t = document.createElement('div');
+          t.className = 'region-count';
+          t.textContent = `×${area}`;
+          t.title = `${area} quân chờ`;
+          cell.appendChild(t);
         }
       }
       if ((m > 0) && (m <= 4 || m === TYPE.KeyNormal)) {
@@ -2606,6 +2975,7 @@ function renderBoard() {
       board.appendChild(cell);
     }
   }
+  drawConnectionLines(d, cs);
   // One corner grip at the very bottom-right of the board: the only resize handle.
   const grip = el('div', 'board-resize');
   grip.id = 'boardResize';
@@ -2982,6 +3352,14 @@ function renderCellCard(d, c, r, part) {
     card.appendChild(wrap);
   }
 
+  // ── Lock & Key as one group: a lock may cover a whole row ──
+  // The KeyId is the only link between a Key and its Locks, so the panel shows
+  // how many of each exist, lets every one of them be set at once, and can
+  // stamp a single KeyId across a whole row of Locks.
+  if (m === TYPE.Key || m === TYPE.Lock || m === TYPE.KeyNormal) {
+    card.appendChild(keyGroupCard(d, c, r, v));
+  }
+
   if (m === TYPE.BombWall) {
     const u = P.unpackBombWall(v);
     const wrap = el('div', 'field');
@@ -3033,12 +3411,229 @@ function renderCellCard(d, c, r, part) {
   });
   actions.appendChild(dup);
   card.appendChild(actions);
-  card.appendChild(groupMembership(d, P.id(v)));
+  card.appendChild(groupMembership(d, P.id(v), v));
 
   return card;
 }
 
 /* ── Shared small controls ──────────────────────────────────────── */
+
+/** Every Key / Lock / KeyFrog on the board, grouped by the KeyId they carry. */
+function keyGroups(d) {
+  const { rows, cols } = gridSize(d.grid);
+  const byId = new Map();
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const v = c < d.grid[r].length ? d.grid[r][c] : TYPE.Empty;
+      const m = P.mechanic(v);
+      if (m !== TYPE.Key && m !== TYPE.Lock && m !== TYPE.KeyNormal) continue;
+      const keyId = keyIdOf(v);
+      if (keyId == null) continue;
+      const cur = byId.get(keyId) || { keyId, keys: [], locks: [], keyFrogs: [] };
+      if (m === TYPE.Key) cur.keys.push({ c, r });
+      else if (m === TYPE.Lock) cur.locks.push({ c, r });
+      else cur.keyFrogs.push({ c, r });
+      byId.set(keyId, cur);
+    }
+  }
+  return byId;
+}
+
+/** Rewrites the KeyId on an already-placed Key / Lock / KeyFrog cell. */
+function setKeyIdAt(d, c, r, keyId) {
+  const v = getCell(d, c, r);
+  const m = P.mechanic(v);
+  if (m === TYPE.Key) {
+    const u = P.unpackKey(v);
+    setCell(d, c, r, P.packKey(keyId, u.id));
+  } else if (m === TYPE.Lock) {
+    const u = P.unpackWrapped(v);
+    setCell(d, c, r, P.packWrapped(TYPE.Lock, u.inner, u.color, keyId, u.id));
+  } else if (m === TYPE.KeyNormal) {
+    const u = P.unpackKeyNormal(v);
+    setCell(d, c, r, P.packKeyNormal(keyId, u.color, u.id));
+  }
+}
+
+/**
+ * Lock & Key panel for the selected cell.
+ *
+ * A "lock row" is the Unity pattern where one Key opens several Locks sitting
+ * side by side. The row scan below takes the selection's row, finds every cell
+ * in it that can hold a Lock, and stamps them all with one KeyId — the shape
+ * the level is authored in, without editing each Lock by hand.
+ */
+function keyGroupCard(d, c, r, v) {
+  const m = P.mechanic(v);
+  const keyId = keyIdOf(v);
+  const groups = keyGroups(d);
+  const group = groups.get(keyId);
+  const box = el('div', 'card');
+  box.appendChild(el('div', 'group-label', `Nhóm khóa · KeyId ${keyId}`));
+
+  if (group) {
+    box.appendChild(el('div', 'field',
+      `<label>Trong nhóm</label><span class="val">${group.keys.length} chìa · ${group.locks.length} ổ`
+      + `${group.keyFrogs.length ? ` · ${group.keyFrogs.length} KeyFrog` : ''}</span>`));
+    if (!group.keys.length && !group.keyFrogs.length) {
+      box.appendChild(el('div', '', '<span class="muted" style="font-size:11px">⚠ Chưa có chìa nào mang KeyId này — ổ khóa sẽ không mở được.</span>'));
+    } else if (!group.locks.length) {
+      box.appendChild(el('div', '', '<span class="muted" style="font-size:11px">⚠ Chưa có ổ khóa nào mang KeyId này.</span>'));
+    }
+  }
+
+  const setWrap = el('div', 'field');
+  setWrap.appendChild(el('label', '', 'Đổi KeyId cả nhóm'));
+  const setInp = el('input');
+  setInp.type = 'number'; setInp.min = 1; setInp.max = 99; setInp.value = keyId;
+  setInp.title = 'Đổi KeyId cho mọi chìa và ổ trong nhóm này cùng lúc';
+  setInp.addEventListener('change', () => {
+    const next = Math.max(1, Math.min(99, Math.trunc(Number(setInp.value) || 1)));
+    if (next === keyId) return;
+    const cells = group ? [...group.keys, ...group.locks, ...group.keyFrogs] : [{ c, r }];
+    apply('Đổi KeyId cả nhóm', () => {
+      for (const cell of cells) setKeyIdAt(d, cell.c, cell.r, next);
+      syncRawGrid(d);
+    });
+    state.keyFocus = next;
+    render();
+  });
+  setWrap.appendChild(setInp);
+  box.appendChild(setWrap);
+
+  // ── Row scan: one KeyId across a whole row of locks ──
+  const { cols } = gridSize(d.grid);
+  const rowCells = [];
+  for (let cc = 0; cc < cols; cc++) {
+    const cv = cc < d.grid[r].length ? d.grid[r][cc] : TYPE.Empty;
+    const cm = P.mechanic(cv);
+    if (cm === TYPE.Lock || cm === TYPE.Key || cm === TYPE.KeyNormal || cm === TYPE.Empty) rowCells.push(cc);
+  }
+  const rowLocks = [];
+  for (let cc = 0; cc < cols; cc++) {
+    const cv = cc < d.grid[r].length ? d.grid[r][cc] : TYPE.Empty;
+    if (P.mechanic(cv) === TYPE.Lock) rowLocks.push(cc);
+  }
+  const scanWrap = el('div', 'card');
+  scanWrap.style.margin = '6px 0 0';
+  scanWrap.appendChild(el('div', 'group-label', `Quét hàng ${r}`));
+  scanWrap.appendChild(el('div', '',
+    `<span class="muted" style="font-size:11px">Hàng ${r} có ${rowLocks.length} ổ khóa`
+    + `${rowLocks.length ? ` ở cột ${rowLocks.join(', ')}` : ''}.</span>`));
+
+  const rangeWrap = el('div', 'field');
+  rangeWrap.appendChild(el('label', '', 'Từ cột → đến cột'));
+  const from = el('input'); from.type = 'number'; from.min = 0; from.max = Math.max(0, cols - 1); from.value = 0;
+  const to = el('input'); to.type = 'number'; to.min = 0; to.max = Math.max(0, cols - 1); to.value = Math.max(0, cols - 1);
+  for (const inp of [from, to]) { inp.style.width = '52px'; }
+  rangeWrap.appendChild(from);
+  rangeWrap.appendChild(el('span', 'muted', '→'));
+  rangeWrap.appendChild(to);
+  scanWrap.appendChild(rangeWrap);
+
+  const stampKey = el('div', 'field');
+  stampKey.appendChild(el('label', '', 'KeyId áp dụng'));
+  const stampInp = el('input');
+  stampInp.type = 'number'; stampInp.min = 1; stampInp.max = 99; stampInp.value = keyId;
+  stampKey.appendChild(stampInp);
+  scanWrap.appendChild(stampKey);
+
+  const btns = el('div', 'row-btns');
+  scanWrap.appendChild(btns);
+
+  const colRange = () => {
+    const a = Math.max(0, Math.min(Number(from.value) || 0, Number(to.value) || 0));
+    const b = Math.min(cols - 1, Math.max(Number(from.value) || 0, Number(to.value) || 0));
+    return [a, b];
+  };
+
+  // Stamp: every Lock in the column range takes this KeyId.
+  const stampLocks = el('button', 'primary', '🔒 Gán KeyId cho ổ khóa');
+  stampLocks.type = 'button';
+  stampLocks.title = 'Mọi ổ khóa nằm trong khoảng cột của hàng này nhận cùng một KeyId';
+  stampLocks.addEventListener('click', () => {
+    const [a, b] = colRange();
+    const kid = Math.max(1, Math.min(99, Math.trunc(Number(stampInp.value) || 1)));
+    const targets = [];
+    for (let cc = a; cc <= b; cc++) {
+      const cv = cc < d.grid[r].length ? d.grid[r][cc] : TYPE.Empty;
+      if (P.mechanic(cv) === TYPE.Lock) targets.push(cc);
+    }
+    if (!targets.length) { toast(`Hàng ${r}, cột ${a}–${b}: không có ổ khóa nào.`, true); return; }
+    apply(`Gán KeyId ${kid} cho ${targets.length} ổ ở hàng ${r}`, () => {
+      for (const cc of targets) setKeyIdAt(d, cc, r, kid);
+      syncRawGrid(d);
+    });
+    state.keyFocus = kid;
+    toast(`Đã gán KeyId ${kid} cho ${targets.length} ổ khóa ở hàng ${r}`);
+    render();
+  });
+  btns.appendChild(stampLocks);
+
+  // Also lay down new Locks across the range in one pass: a lock row is a row
+  // of Lock cells sharing one KeyId, so this creates them rather than editing.
+  const fillLocks = el('button', '', '＋ Tạo dãy ổ khóa');
+  fillLocks.type = 'button';
+  fillLocks.title = 'Đặt ổ khóa mới vào mọi ô trống trong khoảng cột, cùng một KeyId';
+  fillLocks.addEventListener('click', () => {
+    const [a, b] = colRange();
+    const kid = Math.max(1, Math.min(99, Math.trunc(Number(stampInp.value) || 1)));
+    if (b < a) return;
+    const targets = [];
+    for (let cc = a; cc <= b; cc++) {
+      const cv = cc < d.grid[r].length ? d.grid[r][cc] : TYPE.Empty;
+      if (P.mechanic(cv) === TYPE.Empty) targets.push(cc);
+    }
+    if (!targets.length) { toast('Không còn ô trống trong khoảng đã chọn.', true); return; }
+    apply(`Tạo ${targets.length} ổ khóa ở hàng ${r}`, () => {
+      for (const cc of targets) {
+        placeTool(d, TOOL_BY_KEY.lock, cc, r, state.color, { keyId: kid });
+      }
+      syncRawGrid(d);
+    });
+    state.keyFocus = kid;
+    toast(`Đã tạo ${targets.length} ổ khóa KeyId ${kid} ở hàng ${r}`);
+    render();
+  });
+  btns.appendChild(fillLocks);
+
+  // Focus: highlight every cell in this group on the board.
+  const focusBtn = el('button', state.keyFocus === keyId ? 'primary' : '',
+    state.keyFocus === keyId ? '🔆 Đang làm nổi' : '🔆 Làm nổi nhóm này');
+  focusBtn.type = 'button';
+  focusBtn.title = 'Tô sáng mọi chìa và ổ khóa cùng KeyId trên bàn';
+  focusBtn.addEventListener('click', () => {
+    state.keyFocus = state.keyFocus === keyId ? null : keyId;
+    render();
+  });
+  btns.appendChild(focusBtn);
+
+  // A key that has appeared here but has no lock yet can be created in this row.
+  if (m === TYPE.Lock) {
+    const pairKey = el('button', '', '🗝 Tạo chìa cho hàng này');
+    pairKey.type = 'button';
+    pairKey.title = `Đặt một chìa KeyId ${keyId} vào ô trống đầu tiên của hàng ${r}`;
+    pairKey.addEventListener('click', () => {
+      let slot = -1;
+      for (let cc = 0; cc < cols; cc++) {
+        const cv = cc < d.grid[r].length ? d.grid[r][cc] : TYPE.Empty;
+        if (P.mechanic(cv) === TYPE.Empty) { slot = cc; break; }
+      }
+      if (slot < 0) { toast(`Hàng ${r} không còn ô trống cho chìa.`, true); return; }
+      apply(`Tạo chìa KeyId ${keyId}`, () => {
+        placeTool(d, TOOL_BY_KEY.key, slot, r, state.color, { keyId });
+        syncRawGrid(d);
+      });
+      state.keyFocus = keyId;
+      toast(`Đã đặt chìa KeyId ${keyId} ở (${slot}, ${r})`);
+      render();
+    });
+    btns.appendChild(pairKey);
+  }
+
+  box.appendChild(scanWrap);
+  return box;
+}
 
 /** Number input that applies on change via commit (undoable). */
 function intField(label, value, opts, onChange, hint) {
@@ -3083,6 +3678,61 @@ function queueEditor(owner, key = 'ListObjects', mode = 'position', box = null) 
     return P.packObject(type, color, pieceId);
   };
   panel.appendChild(el('div', 'group-label', `Quân chờ · ${list.length}`));
+  // Sprite row: the queue in Position order, so pipes read as pieces, not text.
+  // Each chip draws the piece itself: a KeyFrog shows the frog plus its key
+  // badge, and a wrapped piece shows the inner piece plus the wrapper badge.
+  // Clicking a chip focuses (and opens) that piece's own fields below.
+  if (mode === 'position') {
+    const ordered = [...list]
+      .map((item, index) => ({ item, index }))
+      .sort((a, b) => (Number(a.item?.Position) ?? 0) - (Number(b.item?.Position) ?? 0) || a.index - b.index);
+    const strip = el('div', 'queue-strip');
+    if (!ordered.length) strip.appendChild(el('span', 'qs-empty', 'Chưa có quân chờ trong ống.'));
+    for (const { item } of ordered) {
+      if (!item || typeof item !== 'object') continue;
+      const value = Number(item.Id);
+      const piece = innerPiece(value);
+      const chip = el('div', 'qs' + (state.queueFocus === item ? ' active' : ''));
+      chip.title = `${TYPE_NAME[piece.type] ?? '?'} · ${COLORS[piece.color]?.name ?? piece.color}`
+        + (piece.wrap ? ` · trong ${TYPE_NAME[piece.wrap]}` : '')
+        + (piece.keyId != null ? ` · KeyId ${piece.keyId}` : '')
+        + ` · Position ${item.Position ?? '—'} · #${P.id(value)}`;
+      const img = el('img');
+      img.src = piece.isPiece ? pieceArtFor(piece) : ICONS.food;
+      img.alt = '';
+      img.draggable = false;
+      chip.appendChild(img);
+      // Badge: the wrapper mechanic, or the key for a KeyFrog (which carries a
+      // KeyId but no wrapper of its own).
+      const badgeKey = piece.wrap === TYPE.Ice ? 'ice'
+        : piece.wrap === TYPE.Lock ? 'lock'
+          : piece.wrap === TYPE.Barrel ? 'barrel'
+            : piece.keyId != null ? 'key' : null;
+      if (badgeKey) {
+        const mini = el('img', 'qs-wrap');
+        mini.src = mechanicArt(badgeKey)
+          || (badgeKey === 'ice' ? ICONS.ice : badgeKey === 'lock' ? ICONS.locked
+            : badgeKey === 'key' ? ICONS.key : null)
+          || ICON_BOX;
+        mini.alt = '';
+        mini.draggable = false;
+        mini.title = badgeKey === 'key' ? `KeyId ${piece.keyId}` : `Trong ${TYPE_NAME[piece.wrap]}`;
+        chip.appendChild(mini);
+      }
+      if (piece.keyId != null && piece.wrap) {
+        const kt = el('span', 'qs-key', 'K' + piece.keyId);
+        chip.appendChild(kt);
+      }
+      chip.appendChild(el('span', 'qs-pos', String(item.Position ?? '—')));
+      chip.appendChild(el('span', 'qs-id', '#' + P.id(value)));
+      chip.addEventListener('click', () => {
+        state.queueFocus = item;
+        render();
+      });
+      strip.appendChild(chip);
+    }
+    panel.appendChild(strip);
+  }
   list.forEach((item, index) => {
     const row = el('details', 'queue-item');
     row.open = list.length === 1 || state.queueFocus === item;
@@ -3090,11 +3740,17 @@ function queueEditor(owner, key = 'ListObjects', mode = 'position', box = null) 
     const value = item.Id;
     const type = P.mechanic(value);
     const wrapper = P.isWrapper(type) ? P.unpackWrapped(value) : null;
+    const piece = innerPiece(value);
     const inner = wrapper?.inner ?? (type <= TYPE.FoodHidden ? type : TYPE.Frog);
     const color = Math.max(0, P.color(value));
     const param = wrapper?.param ?? (type === TYPE.KeyNormal ? P.unpackKeyNormal(value).keyId : 1);
     const summary = el('summary', '');
-    summary.textContent = `${index + 1}. ${TYPE_NAME[type] ?? 'Unknown'} · ${COLORS[color]?.name ?? color} · ${dimensions.map(field => item[field]).join(', ')}`;
+    // Name the piece inside and the mechanic around it, matching the sprite row.
+    summary.textContent = `${index + 1}. ${TYPE_NAME[piece.type] ?? TYPE_NAME[type] ?? 'Unknown'}`
+      + ` · ${COLORS[piece.color]?.name ?? piece.color}`
+      + (piece.wrap ? ` · trong ${TYPE_NAME[piece.wrap]}` : '')
+      + (piece.keyId != null ? ` · KeyId ${piece.keyId}` : '')
+      + ` · ${dimensions.map(field => item[field]).join(', ')}`;
     row.appendChild(summary);
     const updatePiece = (next, nextColor, nextParam, nextInner) =>
       edit('Edit queued piece', () => { item.Id = packed(next, value, nextColor, nextParam, nextInner); });
@@ -3162,14 +3818,18 @@ function groupCandidateCells(d, group) {
 }
 
 /** "In groups" card for the selected cell: join/leave existing groups or start one. */
-function groupMembership(d, id) {
+function groupMembership(d, id, cellValue) {
   const card = el('div', 'card');
   card.appendChild(el('div', 'group-label', 'Groups'));
   if (!(id > 0)) { card.appendChild(el('div', '', '<span class="muted">This cell has no ID.</span>')); return card; }
   for (const [group, key] of Object.entries(GROUP_KEYS)) {
     const label = group === 'connection' ? 'Connect' : 'BombWall';
     const list = d.raw[key] || [];
-    const memberOf = (entry) => groupMemberIds(entry).some((x) => Number(x) === id);
+    // Groups store bare IDs and other cell types can carry the same one, so a
+    // cell that the group's picker rejects is never shown as a member (or
+    // offered a join) — that would edit the list of the real ID's piece.
+    const eligible = cellValue === undefined || groupAcceptsValue(group, cellValue);
+    const memberOf = (entry) => eligible && groupMemberIds(entry).some((x) => Number(x) === id);
     const memberships = list.map((entry, index) => ({ entry, index })).filter(({ entry }) => memberOf(entry));
     for (const { index } of memberships) {
       const row = el('div', 'field');
@@ -3186,9 +3846,11 @@ function groupMembership(d, id) {
       const chips = el('div', 'chips');
       list.forEach((entry, index) => {
         const inIt = memberOf(entry);
-        const chip = el('span', 'chip' + (inIt ? ' off' : ''), `${label[0]}${index + 1}`);
-        chip.title = inIt ? `In ${label} group ${index + 1} — click to leave` : `Click to join ${label} group ${index + 1}`;
+        const chip = el('span', 'chip' + (inIt ? ' off' : '') + (eligible ? '' : ' disabled'), `${label[0]}${index + 1}`);
+        chip.title = !eligible ? `This cell type cannot join ${label} groups`
+          : inIt ? `In ${label} group ${index + 1} — click to leave` : `Click to join ${label} group ${index + 1}`;
         chip.addEventListener('click', () => {
+          if (!eligible) return;
           apply(inIt ? `Leave ${label} group` : `Join ${label} group`, () => {
             if (inIt) leaveGroup(d, group, index, id); else addToGroup(d, group, index, id);
           });
@@ -3202,7 +3864,9 @@ function groupMembership(d, id) {
     {
       const newBtn = el('button', '', `＋ New ${label} group with this cell`);
       newBtn.style.width = '100%';
+      newBtn.disabled = !eligible;
       newBtn.addEventListener('click', () => {
+        if (!eligible) return;
         apply(`New ${label} group`, () => { ensureArray(d.raw, key).push({ ListIDObjects: [id] }); });
         render();
       });
@@ -3451,7 +4115,18 @@ function groupEditor(d, group, index) {
   if (!entry) return el('div', 'empty-hint', 'Group not found.');
   const ids = groupMemberIds(entry);
   const candidates = groupCandidateCells(d, group);
-  card.appendChild(el('div', 'field', `<label>Members</label><span class="val">${ids.length} ID(s)</span>`));
+  const isConn = group === 'connection';
+  card.appendChild(el('div', 'field', `<label>${isConn ? 'Nhóm nối' : 'Nhóm tường bom'}</label>`
+    + `<span class="val">#${index + 1} · ${ids.length} ID</span>`));
+  const showLink = el('button', state.linkFocus === index ? 'primary' : '',
+    state.linkFocus === index ? '🔗 Đang nối trên bàn' : '🔗 Hiện đường nối');
+  showLink.type = 'button';
+  showLink.title = 'Vẽ và làm nổi đường nối giữa các quân cùng nhóm này';
+  showLink.addEventListener('click', () => {
+    state.linkFocus = state.linkFocus === index ? null : index;
+    render();
+  });
+  card.appendChild(showLink);
   card.appendChild(groupChipsOnly(d, group, index));
   if (!ids.length) card.appendChild(el('div', '', '<span class="muted" style="font-size:11px">No members yet — pick cells on the board.</span>'));
   const btns = el('div', 'row-btns');
@@ -3686,8 +4361,13 @@ function wireBoard() {
       const part = picked.dataset.targetPart;
       if (part === 'region' && ov) state.selection = { overlay: ov.kind, id: Number(ov.obj.ID) };
       else if (part === 'connection') {
+        // Clicking a Connect badge both opens the group and lights up its links,
+        // so it is obvious which pieces that group joins.
+        const idx = Number(picked.dataset.index);
+        state.linkFocus = state.linkFocus === idx ? null : idx;
+        state.keyFocus = null;
         state.selection = null;
-        state.record = { key: 'DataConnections', index: Number(picked.dataset.index) };
+        state.record = { key: 'DataConnections', index: idx };
       } else state.selection = { ...pos, part };
       render();
       return;
@@ -4351,19 +5031,6 @@ window.addEventListener('keydown', (e) => {
  * Order 0 sits on the elevator floor, so its board row is Arena.Y - 1 - Order).
  * Each elevator renders its own Arena-sized grid to the right of the board. */
 
-/** Sprite type a queued piece shows; wrappers show the piece inside them. */
-function queuedPieceType(v) {
-  const n = Number(v);
-  const m = P.mechanic(n);
-  if (m === TYPE.KeyNormal) return TYPE.Frog;
-  if (m === TYPE.Frog || m === TYPE.Food || m === TYPE.FrogHidden || m === TYPE.FoodHidden) return m;
-  if (m === TYPE.Ice || m === TYPE.Barrel || m === TYPE.Lock) {
-    const inner = P.unpackWrapped(n).inner;
-    return inner >= TYPE.Frog && inner <= TYPE.FoodHidden ? inner : TYPE.Frog;
-  }
-  return m;
-}
-
 /** Queued entries grouped per Column/Order slot; every entry stays as authored. */
 function elevatorLayers(obj) {
   const layers = new Map();
@@ -4427,7 +5094,8 @@ function elevatorOverviewCard(obj, active) {
   card.dataset.elevator = id;
   const head = el('div', 'ov-head');
   const title = el('div', 'grow');
-  title.textContent = `Elevator #${id} · Tầng 2`;
+  // Same words as the board label, so Elevator #ID reads identically in both places.
+  title.textContent = `🛗 ELEVATOR #${id} · Tầng 2`;
   title.style.fontWeight = '700';
   title.style.color = '#cfe8ff';
   title.style.overflow = 'hidden';
@@ -4476,19 +5144,37 @@ function elevatorOverviewCard(obj, active) {
         const top = layer.entries[layer.entries.length - 1];
         cell.dataset.has = '1';
         const value = Number(top.item.Id);
-        const type = queuedPieceType(value);
-        if (type >= TYPE.Frog && type <= TYPE.FoodHidden) {
+        // Same resolver as the board and the queue: a wrapped piece shows its
+        // inner piece, a KeyFrog shows the frog plus a key, hidden pieces obey
+        // the reveal option.
+        const piece = innerPiece(value);
+        if (piece.isPiece) {
           const img = el('img');
-          img.src = pieceImage(type, Math.max(0, P.color(value)));
+          img.src = pieceArtFor(piece);
           img.alt = '';
           img.draggable = false;
           cell.appendChild(img);
-          cell.title += ` · ${TYPE_NAME[type] || 'piece'} ${COLORS[P.color(value)]?.name || ''}`;
+          if (piece.wrap || piece.keyId != null) {
+            const badge = el('img', 'ov-wrap');
+            badge.src = piece.keyId != null && piece.wrap === null
+              ? (mechanicArt('key') || ICONS.key)
+              : (mechanicArt(piece.wrap === TYPE.Ice ? 'ice' : piece.wrap === TYPE.Lock ? 'lock' : 'barrel')
+                || (piece.wrap === TYPE.Ice ? ICONS.ice : piece.wrap === TYPE.Lock ? ICONS.locked : null)
+                || ICON_BOX);
+            badge.alt = '';
+            badge.draggable = false;
+            cell.appendChild(badge);
+          }
+          cell.title += ` · ${TYPE_NAME[piece.type] || 'piece'} ${COLORS[piece.color]?.name || ''}`
+            + (piece.wrap ? ` · trong ${TYPE_NAME[piece.wrap]}` : '')
+            + (piece.keyId != null ? ` · KeyId ${piece.keyId}` : '');
         } else {
-          cell.appendChild(el('span', 'chip', TYPE_NAME[type] || '?'));
-          cell.title += ` · ${TYPE_NAME[type] || 'unknown'} ${value}`;
+          cell.appendChild(el('span', 'chip', TYPE_NAME[piece.type] || '?'));
+          cell.title += ` · ${TYPE_NAME[piece.type] || 'unknown'} ${value}`;
         }
+        // More than one entry on a slot: show how deep the stack is.
         if (layer.entries.length > 1) {
+          cell.appendChild(el('span', 'ov-stack', `×${layer.entries.length}`));
           cell.title += ` · ${layer.entries.length} stacked, top #${P.id(value)}`;
         } else {
           cell.title += ` · #${P.id(value)}`;
@@ -4574,6 +5260,14 @@ function boot() {
     if (d && redo(d)) { state.selection = null; state.dimsDraft = null; render(); }
   });
   document.getElementById('btnExport').addEventListener('click', exportDoc);
+  const revealBtn = document.getElementById('btnReveal');
+  revealBtn.addEventListener('click', () => {
+    state.reveal = !state.reveal;
+    revealBtn.classList.toggle('primary', state.reveal);
+    revealBtn.setAttribute('aria-pressed', String(state.reveal));
+    toast(state.reveal ? 'Đang hiện quân ẩn' : 'Đang che quân ẩn');
+    render();
+  });
   document.getElementById('btnPickDone').addEventListener('click', () => endPick(true));
   document.getElementById('btnPickClear').addEventListener('click', () => {
     const pick = state.pick;
