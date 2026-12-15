@@ -495,7 +495,10 @@
   .region-art { position: absolute; inset: 13%; width: 74%; height: 74%; object-fit: contain; pointer-events: none; z-index: 2; }
   .connection-art { position: absolute; left: 2px; bottom: 2px; width: 34%; height: 30%; object-fit: contain; z-index: 4; pointer-events: none; }
   .region-art.region-badge { inset: auto 2px 2px auto; width: 35%; height: 35%; z-index: 4; }
-  .cell .lock-ico.ice-shell { inset: 2%; width: 96%; height: 96%; z-index: 3; opacity: .72; }
+  .cell .ice-shell {
+    position: absolute; inset: 2%; width: 96%; height: 96%;
+    object-fit: contain; z-index: 3; opacity: .72; pointer-events: none;
+  }
 
   /* ── Board size: numeric width × height + one corner resizer ── */
   .dims {
@@ -2504,7 +2507,7 @@ function renderBoard() {
         cell.appendChild(img);
         if (ico.wrap) {
           const w = document.createElement('img');
-          w.className = m === TYPE.Ice ? 'lock-ico ice-shell' : 'lock-ico';
+          w.className = m === TYPE.Ice ? 'ice-shell' : 'lock-ico';
           w.src = ico.wrap;
           w.alt = '';
           w.draggable = false;
