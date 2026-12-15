@@ -287,6 +287,29 @@
   #modal .head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--line); font-weight: 800; }
   #modal .body { padding: 12px 14px; overflow: auto; white-space: pre-wrap; font-family: Consolas, monospace; font-size: 11.5px; color: #cfe9cf; }
 
+  /* ── New level form ── */
+  #lvModal {
+    position: fixed; inset: 0; z-index: 6000; display: none;
+    align-items: center; justify-content: center; background: rgba(0,0,0,.55);
+  }
+  #lvModal.on { display: flex; }
+  #lvModal .box {
+    width: min(380px, 92vw); display: flex; flex-direction: column;
+    background: var(--panel2); border: 1px solid var(--line2); border-radius: 14px;
+    box-shadow: var(--shadow); overflow: hidden;
+  }
+  #lvModal .head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--line); font-weight: 800; }
+  #lvModal .body { padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+  #lvModal label { font-size: 11px; color: #9fd0a2; font-weight: 700; margin-top: 6px; }
+  #lvModal input {
+    background: #0d1a11; border: 1px solid var(--line2); border-radius: 8px;
+    color: #dff3df; padding: 6px 9px; font: inherit; font-size: 13px; font-family: Consolas, monospace;
+  }
+  #lvModal input:focus { outline: none; border-color: var(--lime); }
+  #lvModal .hint { min-height: 16px; font-size: 11.5px; color: #7f9a82; margin-top: 6px; white-space: pre-wrap; }
+  #lvModal .hint.err { color: #ff9b8f; }
+  #lvModal .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+
   #toasts { position: fixed; right: 14px; bottom: 14px; z-index: 7000; display: flex; flex-direction: column; gap: 8px; }
   .toast {
     background: #22402a; border: 1px solid #4d7a4f; border-left: 4px solid var(--lime);
@@ -700,6 +723,7 @@
     </div>
     <div class="spacer"></div>
     <button id="btnOpen" title="Open a levels folder (Ctrl+O) — Export writes straight back into it">📁 Open folder</button>
+    <button id="btnLevel" title="New level — opens an empty draft; the first Export writes Level_&lt;ID&gt;.json">➕ Tạo level</button>
     <input id="folderInput" type="file" webkitdirectory directory multiple hidden />
     <div id="levelBar" class="level-bar">
       <label for="levelNum">Level</label>
@@ -784,6 +808,22 @@
 
 <div id="drop"><div class="box">🐸 Drop level JSON files here<small>Editable copies — to export back, open the file with Open folder</small></div></div>
 <div id="modal"><div class="box"><div class="head"><span id="modalTitle"></span><button id="modalClose">✕</button></div><div class="body" id="modalBody"></div></div></div>
+<div id="lvModal"><form class="box" id="lvForm" role="dialog" aria-modal="true" aria-labelledby="lvTitle" novalidate>
+  <div class="head"><span id="lvTitle">Tạo level mới</span><button type="button" id="lvClose" title="Hủy (Esc)">✕</button></div>
+  <div class="body">
+    <label for="lvId">Level ID</label>
+    <input id="lvId" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="e.g. 42" />
+    <label for="lvCols">Chiều rộng (cột)</label>
+    <input id="lvCols" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="6" />
+    <label for="lvRows">Chiều cao (hàng)</label>
+    <input id="lvRows" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="7" />
+    <div id="lvHint" class="hint" role="status"></div>
+    <div class="actions">
+      <button type="button" id="lvCancel">Hủy</button>
+      <button type="submit" class="primary">Tạo level</button>
+    </div>
+  </div>
+</form></div>
 <div id="ghost"></div>
 <div id="toasts"></div>
 
@@ -4287,7 +4327,11 @@ function updateButtons() {
   const btn = document.getElementById('btnExport');
   btn.disabled = !d || exportInProgress;
   btn.title = d && !d.handle
-    ? 'No source file — open the level with Open folder to export in place (Ctrl+S)'
+    ? (d.draft
+      ? (d.destination || folderHandle
+        ? 'New level — the first Export creates Level_<ID>.json in the chosen folder (Ctrl+S)'
+        : 'New level — the first Export asks for a folder, or Open folder first (Ctrl+S)')
+      : 'No source file — open the level with Open folder to export in place (Ctrl+S)')
     : 'Write the edited level back into its source file (Ctrl+S)';
 }
 
@@ -4664,8 +4708,22 @@ const canWrite = typeof window.showDirectoryPicker === 'function' && window.isSe
 const READONLY_HINT = 'Direct export needs folder access in Chrome or Edge. This browser opened the folder read-only.';
 let folderIndex = new Map();   // level number → FileSystemFileHandle
 let folderName = '';
+let folderHandle = null;       // FileSystemDirectoryHandle behind folderIndex (write-capable browsers only)
 let folderRequest = 0;
 const openFolderDocs = new WeakMap();   // handle → doc opened from that file
+
+/** Indexes direct Level_<digits>.json children; a repeated number maps to null (ambiguous). */
+async function indexDirectory(directory) {
+  const index = new Map();
+  for await (const [name, handle] of directory.entries()) {
+    const match = LEVEL_FILE_RE.exec(name);
+    if (handle.kind !== 'file' || !match) continue;
+    const id = Number(match[1]);
+    if (!Number.isSafeInteger(id)) continue;
+    index.set(id, index.has(id) ? null : handle);
+  }
+  return index;
+}
 
 async function openFolderPicker() {
   if (!canWrite) {
@@ -4676,16 +4734,10 @@ async function openFolderPicker() {
   const request = ++folderRequest;
   try {
     const directory = await window.showDirectoryPicker({ mode: 'readwrite', id: 'hungryfrog-levels' });
-    const index = new Map();
-    for await (const [name, handle] of directory.entries()) {
-      const match = LEVEL_FILE_RE.exec(name);
-      if (handle.kind !== 'file' || !match) continue;
-      const id = Number(match[1]);
-      if (!Number.isSafeInteger(id)) continue;
-      index.set(id, index.has(id) ? null : handle);
-    }
+    const index = await indexDirectory(directory);
     if (request !== folderRequest) return;
     folderIndex = index;
+    folderHandle = directory;
     folderName = directory.name;
     const input = document.getElementById('levelNum');
     input.value = '';
@@ -4702,6 +4754,7 @@ async function openFolderPicker() {
 function handleFolder(fileList) {
   folderRequest++;
   folderIndex = new Map();
+  folderHandle = null;
   folderName = '';
   const files = Array.from(fileList || []);
   for (const f of files) {
@@ -4869,7 +4922,162 @@ window.addEventListener('drop', (e) => {
   }
 });
 
+/* ── New level ──────────────────────────────────────────────────────
+ * Tạo level builds a blank level in memory with the Unity schema of the
+ * existing files. Nothing is written until the first Export, which creates
+ * Level_<ID>.json in the open folder — and only once balance and mechanic
+ * validation pass, and only if no Level_<digits>.json already carries that ID. */
+
+const UNITY_ARRAY_KEYS = ['DataObjectPipes', 'DataObjectExpandBoxes', 'DataObjectElevators',
+  'DataObjectCurtains', 'DataObjectBigBoxes', 'DataConnections', 'DataBombWalls'];
+const NEW_LEVEL_DEFAULT_COLS = 6;
+const NEW_LEVEL_DEFAULT_ROWS = 7;
+const INT32_MAX = 2147483647;
+const WRITE_MODE = { mode: 'readwrite' };
+
+function levelFileName(id) { return `Level_${id}.json`; }
+
+/** Blank level with the Unity key order every existing level uses. */
+function buildBlankLevel(levelId, cols, rows) {
+  const raw = { LevelId: levelId, IDMap: 0, Version: 1, DataMapTanks: [] };
+  for (let r = 0; r < rows; r++) raw.DataMapTanks.push({ Values: new Array(cols).fill(TYPE.Empty) });
+  for (const key of UNITY_ARRAY_KEYS) raw[key] = [];
+  return raw;
+}
+
+let newLevelRequest = 0;
+const newLevelOpen = () => document.getElementById('lvModal').classList.contains('on');
+
+function hideNewLevel() {
+  newLevelRequest++;
+  document.getElementById('lvModal').classList.remove('on');
+}
+
+function setNewLevelHint(text, isError = false) {
+  const hint = document.getElementById('lvHint');
+  hint.textContent = text;
+  hint.classList.toggle('err', isError);
+}
+
+/** Validates the form and returns { id, cols, rows } or null (hint already set). */
+function readNewLevelForm() {
+  const idText = document.getElementById('lvId').value.trim();
+  const colsText = document.getElementById('lvCols').value.trim();
+  const rowsText = document.getElementById('lvRows').value.trim();
+  const id = Number(idText);
+  const cols = Number(colsText);
+  const rows = Number(rowsText);
+  if (!/^[0-9]+$/.test(idText) || !Number.isSafeInteger(id) || id < 1 || id > INT32_MAX) {
+    setNewLevelHint(`Level ID phải là số nguyên dương (1…${INT32_MAX}).`, true);
+    return null;
+  }
+  for (const [label, text, value] of [['Chiều rộng', colsText, cols], ['Chiều cao', rowsText, rows]]) {
+    if (!/^[0-9]+$/.test(text) || !Number.isSafeInteger(value) || value < BOARD_MIN || value > BOARD_MAX) {
+      setNewLevelHint(`${label} phải là số nguyên trong khoảng ${BOARD_MIN}…${BOARD_MAX}.`, true);
+      return null;
+    }
+  }
+  return { id, cols, rows };
+}
+
+/** Async checks (name already taken in the folder) run here, then the draft opens. */
+async function submitNewLevel() {
+  const value = readNewLevelForm();
+  if (!value) return;
+  const request = ++newLevelRequest;
+  const destination = folderHandle;
+  const index = destination ? await indexDirectory(destination) : null;
+  if (request !== newLevelRequest) return;
+  if (index?.has(value.id)) {
+    setNewLevelHint(`ID ${value.id} đã có trong thư mục ${destination.name}.`, true);
+    return;
+  }
+  for (const draft of state.docs) {
+    if (!draft.draft || draft.raw.LevelId !== value.id) continue;
+    const other = draft.destination || folderHandle;
+    if (other === destination || (other && destination && await other.isSameEntry(destination))) {
+      if (request === newLevelRequest) setNewLevelHint(`Level ${value.id} đã có bản nháp cho thư mục này.`, true);
+      return;
+    }
+  }
+  if (request !== newLevelRequest) return;
+  const d = makeDoc(buildBlankLevel(value.id, value.cols, value.rows), levelFileName(value.id));
+  d.destination = destination;
+  d.sourceFolder = destination?.name;
+  d.draft = true;
+  d.saved = null;
+  d.dirty = true;
+  state.docs.push(d);
+  state.active = state.docs.length - 1;
+  state.selection = state.pick = state.record = null;
+  hideNewLevel();
+  render();
+  setLevelStatus(destination
+    ? `Nháp Level ${value.id} — Export lần đầu sẽ tạo ${levelFileName(value.id)} trong ${d.sourceFolder}`
+    : `Nháp Level ${value.id} — Export lần đầu cần một thư mục (Open folder)`);
+}
+
+function openNewLevelForm() {
+  const idInput = document.getElementById('lvId');
+  document.getElementById('lvCols').value = String(NEW_LEVEL_DEFAULT_COLS);
+  document.getElementById('lvRows').value = String(NEW_LEVEL_DEFAULT_ROWS);
+  idInput.value = '';
+  setNewLevelHint(folderHandle
+    ? `Thư mục đích: ${folderName}`
+    : canWrite ? 'Chưa chọn thư mục — Export lần đầu sẽ hỏi chọn thư mục (Open folder trước để chọn luôn).'
+      : READONLY_HINT);
+  document.getElementById('lvModal').classList.add('on');
+  idInput.focus();
+}
+
+function wireNewLevelForm() {
+  document.getElementById('btnLevel').addEventListener('click', openNewLevelForm);
+  document.getElementById('lvClose').addEventListener('click', hideNewLevel);
+  document.getElementById('lvCancel').addEventListener('click', hideNewLevel);
+  // Submit fires on Enter from any field (the form's default button is the submit).
+  document.getElementById('lvForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    submitNewLevel().catch((error) => setNewLevelHint(error.message, true));
+  });
+  document.getElementById('lvModal').addEventListener('click', (e) => {
+    if (e.target.id === 'lvModal') hideNewLevel();
+  });
+}
+
 /* ── 15. Export ─────────────────────────────────────────────────── */
+
+/** Balance + mechanic validation shared by every write path. Returns the blocker text, or ''. */
+function exportBlockers(d) {
+  const balance = balanceBlockers(d);
+  if (balance.length) {
+    return 'Số lượng thức ăn chưa cân bằng — chưa ghi file\n'
+      + 'Mỗi con ếch cần đúng 2 thức ăn cùng màu (tính cả quân trên bàn, trong khối bọc, ếch/ thức ăn ẩn, KeyFrog và mọi hàng chờ).\n'
+      + balance.map((p, i) => `${i + 1}. ${p}`).join('\n');
+  }
+  if (typeof validateMechanicLevel === 'function') {
+    let problems = [];
+    try { problems = validateMechanicLevel(d.raw) || []; } catch (error) { problems = [`validator crashed: ${error.message}`]; }
+    const list = Array.isArray(problems) ? problems : [problems];
+    if (list.length) {
+      return 'Mức cơ chế không hợp lệ — chưa ghi file\n'
+        + list.map((p, i) => `${i + 1}. ${typeof p === 'string' ? p : JSON.stringify(p)}`).join('\n');
+    }
+  }
+  const width = d.raw.DataMapTanks?.[0]?.Values?.length;
+  if (!width || d.raw.DataMapTanks.some((row) => !Array.isArray(row?.Values) || row.Values.length !== width)) {
+    return 'DataMapTanks phải là một lưới hình chữ nhật có ít nhất một ô.';
+  }
+  return '';
+}
+
+/** Checks even differently padded file names against the draft's level ID. */
+async function checkDraftName(directory, id, pending) {
+  const index = await indexDirectory(directory);
+  if (!index.has(id)) return index;
+  const existing = index.get(id);
+  if (existing && pending && await existing.isSameEntry(pending)) return index;
+  throw new Error(`ID ${id} đã có trong ${directory.name}. Hãy dùng ID khác.`);
+}
 
 function toUnityJson(raw) {
   return JSON.stringify(raw, null, 4).replace(
@@ -4883,73 +5091,102 @@ let exportInProgress = false;
 async function exportDoc() {
   const d = doc();
   if (!d || exportInProgress) return;
-  const handle = d.handle;
-  if (!handle) {
-    showModal('Cần chọn thư mục nguồn', 'Mở thư mục bằng Open folder trên Chrome hoặc Edge rồi tải level theo ID để Export vào file nguồn.');
+  const firstSave = d.draft && !d.handle;
+  if (!d.handle && (!firstSave || !canWrite)) {
+    showModal('Cần chọn thư mục nguồn', 'Mở thư mục bằng Open folder trên Chrome hoặc Edge để Export vào thư mục.');
     return;
   }
-  const target = d.sourceFolder ? `${d.sourceFolder}/${handle.name}` : handle.name;
-  // The same 2-foods-per-frog check the inspector shows live blocks the write.
-  const balance = balanceBlockers(d);
-  if (balance.length) {
-    showModal('Số lượng thức ăn chưa cân bằng — chưa ghi file',
-      'Mỗi con ếch cần đúng 2 thức ăn cùng màu (tính cả quân trên bàn, trong khối bọc, ếch/ thức ăn ẩn, KeyFrog và mọi hàng chờ).\n\n'
-      + balance.map((p, i) => `${i + 1}. ${p}`).join('\n'));
-    setLevelStatus(`Export bị chặn: ${balance[0]}`, true);
-    toast(`Export bị chặn: ${balance[0]}`, true);
-    return;
-  }
-  // Validator hook (may be inlined elsewhere). Errors block the write entirely.
-  if (typeof validateMechanicLevel === 'function') {
-    let problems = [];
-    try { problems = validateMechanicLevel(d.raw) || []; } catch (error) { problems = [`validator crashed: ${error.message}`]; }
-    const list = Array.isArray(problems) ? problems : [problems];
-    if (list.length) {
-      showModal('Mức cơ chế không hợp lệ — chưa ghi file',
-        list.map((p, i) => `${i + 1}. ${typeof p === 'string' ? p : JSON.stringify(p)}`).join('\n'));
-      setLevelStatus(`Export bị chặn: ${list[0]}`, true);
-      toast(`Export bị chặn: ${list[0]}`, true);
-      return;
-    }
-  }
-  if (!window.confirm(`Ghi đè file nguồn ${target}?`)) {
-    setLevelStatus('Đã hủy export');
+  const blocker = exportBlockers(d);
+  if (blocker) {
+    const [title, ...rest] = blocker.split('\n');
+    showModal(title, rest.join('\n'));
+    setLevelStatus(`Export bị chặn: ${title}`, true);
+    toast(`Export bị chặn: ${title}`, true);
     return;
   }
 
-  const baseline = d.baseline;
   const saved = JSON.stringify(d.raw);
   const text = toUnityJson(d.raw);
+  const id = d.raw.LevelId;
+  const baseline = d.baseline;
+  let directory;
+  let handle = d.handle;
   let writable;
+  let target;
   exportInProgress = true;
   d.exporting = true;
   updateButtons();
   try {
-    if (await handle.requestPermission({ mode: 'readwrite' }) !== 'granted') {
-      setLevelStatus(`Chưa có quyền ghi ${target}`, true);
+    if (firstSave) {
+      directory = d.destination || folderHandle
+        || await window.showDirectoryPicker({ ...WRITE_MODE, id: 'hungryfrog-levels' });
+      target = `${directory.name}/${levelFileName(id)}`;
+    } else {
+      target = d.sourceFolder ? `${d.sourceFolder}/${handle.name}` : handle.name;
+    }
+    if (!window.confirm(`${firstSave ? 'Tạo file mới' : 'Ghi đè file nguồn'} ${target}?`)) {
+      setLevelStatus('Đã hủy export');
       return;
     }
+    if (firstSave) {
+      if (await directory.requestPermission(WRITE_MODE) !== 'granted') {
+        throw new Error(`Chưa có quyền ghi vào ${directory.name}.`);
+      }
+      await checkDraftName(directory, id, d.pendingFile);
+      handle = await directory.getFileHandle(levelFileName(id), { create: true });
+    }
+    if (await handle.requestPermission(WRITE_MODE) !== 'granted') {
+      throw new Error(`Chưa có quyền ghi ${target}.`);
+    }
     const checkSource = async () => {
-      if (await (await handle.getFile()).text() !== baseline) {
-        throw new Error('File nguồn đã thay đổi bên ngoài editor.');
+      const current = await (await handle.getFile()).text();
+      if (firstSave ? current !== '' : current !== baseline) {
+        throw new Error(firstSave ? 'File đích đã có nội dung.' : 'File nguồn đã thay đổi bên ngoài editor.');
       }
     };
     await checkSource();
+    if (firstSave) {
+      // Retain the empty handle so a failed write can be retried in this draft.
+      // A directory handle cannot prove exclusive creation, so never delete it here.
+      d.pendingFile = handle;
+      d.destination = directory;
+    }
     writable = await handle.createWritable();
     await writable.write(text);
+    const newIndex = firstSave ? await checkDraftName(directory, id, handle) : null;
     await checkSource();
     await writable.close();
     writable = null;
+
+    if (firstSave) {
+      d.handle = handle;
+      d.name = handle.name;
+      d.sourceFolder = directory.name;
+      d.draft = false;
+      d.destination = d.pendingFile = null;
+      openFolderDocs.set(handle, d);
+      const indexed = folderHandle;
+      if (!indexed) {
+        folderHandle = directory;
+        folderName = directory.name;
+        folderIndex = newIndex;
+      }
+      const sameDirectory = !indexed || indexed === directory || await directory.isSameEntry(indexed).catch(() => false);
+      if (sameDirectory && folderHandle === (indexed || directory)) folderIndex.set(id, handle);
+    }
     d.baseline = text;
     d.saved = saved;
     d.dirty = JSON.stringify(d.raw) !== saved;
     updateHeader();
-    setLevelStatus(`Đã export ${target}`);
-    toast(`Đã export ${handle.name}`);
+    setLevelStatus(`${firstSave ? 'Đã tạo' : 'Đã export'} ${target}`);
+    toast(`${firstSave ? 'Đã tạo' : 'Đã export'} ${handle.name}`);
   } catch (error) {
     if (writable) await writable.abort().catch(() => {});
-    setLevelStatus(`Export thất bại: ${error.message}`, true);
-    toast(error.message, true);
+    if (error.name === 'AbortError' && !handle) setLevelStatus('Đã hủy export');
+    else {
+      setLevelStatus(`Export thất bại: ${error.message}`, true);
+      toast(error.message, true);
+    }
   } finally {
     d.exporting = false;
     exportInProgress = false;
@@ -4960,6 +5197,7 @@ async function exportDoc() {
 /* ── 16. Keyboard ───────────────────────────────────────────────── */
 
 window.addEventListener('keydown', (e) => {
+  if (newLevelOpen() && e.key === 'Escape') { e.preventDefault(); hideNewLevel(); return; }
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); exportDoc(); return; }
   if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); openFolderPicker(); return; }
@@ -5237,6 +5475,7 @@ function renderLegend() {
 
 function boot() {
   document.getElementById('btnOpen').addEventListener('click', openFolderPicker);
+  wireNewLevelForm();
   document.getElementById('folderInput').addEventListener('change', (e) => {
     handleFolder(e.target.files);
     e.target.value = '';
