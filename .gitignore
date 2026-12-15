@@ -1,0 +1,6 @@
+.render-tools/
+.render-deps/
+.sprite-check/
+__pycache__/
+*.pyc
+blender-render.zip
