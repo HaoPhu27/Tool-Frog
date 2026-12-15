@@ -5079,11 +5079,59 @@ async function checkDraftName(directory, id, pending) {
   throw new Error(`ID ${id} đã có trong ${directory.name}. Hãy dùng ID khác.`);
 }
 
+/* ── Unity file layout ────────────────────────────────────────────── */
+
+const UNITY_LEVEL_KEYS = ['DataMapTanks', 'IDMap', 'DataObjectPipes', 'DataObjectElevators', 'Version',
+  'LevelId', 'DataConnections', 'DataObjectCurtains', 'DataObjectExpandBoxes', 'DataBombWalls',
+  'DataObjectBigBoxes'];
+const UNITY_OBJECT_KEYS = {
+  DataMapTanks: ['Values'],
+  DataObjectPipes: ['ID', 'X', 'Y', 'Direction', 'Capacity', 'ListObjects', 'Type'],
+  DataObjectElevators: ['ID', 'Position', 'Arena', 'ListObjects'],
+  DataConnections: ['ListIDObjects'],
+  DataObjectCurtains: ['ID', 'Position', 'Arena', 'RequireScore'],
+  DataObjectExpandBoxes: ['ID', 'ListObjects'],
+  DataBombWalls: ['ListIDObjects'],
+  DataObjectBigBoxes: ['ID', 'Position', 'Arena', 'Count', 'ListObjects'],
+};
+const UNITY_LIST_KEYS = {
+  DataObjectPipes: ['Position', 'Id'],
+  DataObjectExpandBoxes: ['Position', 'Id'],
+  DataObjectElevators: ['Column', 'Order', 'Id'],
+  DataObjectBigBoxes: ['X', 'Y', 'Id'],
+};
+
+function orderUnityKeys(value, order) {
+  if (!isPlainObject(value)) return value;
+  const keys = [...order.filter(key => Object.hasOwn(value, key)),
+    ...Object.keys(value).filter(key => !order.includes(key))];
+  return Object.fromEntries(keys.map(key => [key, value[key]]));
+}
+
 function toUnityJson(raw) {
-  return JSON.stringify(raw, null, 4).replace(
+  const level = orderUnityKeys(raw, UNITY_LEVEL_KEYS);
+  for (const [field, order] of Object.entries(UNITY_OBJECT_KEYS)) {
+    if (!Array.isArray(level[field])) continue;
+    level[field] = level[field].map(value => {
+      const entry = orderUnityKeys(value, order);
+      if (!isPlainObject(entry)) return entry;
+      for (const point of ['Position', 'Arena']) {
+        if (order.includes(point) && isPlainObject(entry[point])) {
+          entry[point] = orderUnityKeys(entry[point], ['X', 'Y']);
+        }
+      }
+      const itemKeys = UNITY_LIST_KEYS[field];
+      if (itemKeys && Array.isArray(entry.ListObjects)) {
+        entry.ListObjects = entry.ListObjects.map(item => orderUnityKeys(item, itemKeys));
+      }
+      return entry;
+    });
+  }
+  const text = JSON.stringify(level, null, 4).replace(
     /("Values": )\[\s*((?:-?\d+\s*,\s*)*-?\d+)\s*\]/g,
     (_, key, values) => key + '[' + values.split(/\s*,\s*/).join(', ') + ']',
-  ) + '\n';
+  );
+  return text.replace(/\n/g, '\r\n');
 }
 
 let exportInProgress = false;
@@ -5105,9 +5153,17 @@ async function exportDoc() {
     return;
   }
 
-  const saved = JSON.stringify(d.raw);
-  const text = toUnityJson(d.raw);
-  const id = d.raw.LevelId;
+  const match = d.handle && LEVEL_FILE_RE.exec(d.handle.name);
+  const id = match ? Number(match[1]) : d.raw.LevelId;
+  if (match && (!Number.isSafeInteger(id) || id > INT32_MAX)) {
+    toast('ID trong tên file vượt giới hạn của Unity.', true);
+    return;
+  }
+  // Match the destination name in the written copy. Leave the open document
+  // intact until the write closes successfully.
+  const exportRaw = match ? { ...d.raw, LevelId: id } : d.raw;
+  const saved = JSON.stringify(exportRaw);
+  const text = toUnityJson(exportRaw);
   const baseline = d.baseline;
   let directory;
   let handle = d.handle;
@@ -5174,6 +5230,7 @@ async function exportDoc() {
       const sameDirectory = !indexed || indexed === directory || await directory.isSameEntry(indexed).catch(() => false);
       if (sameDirectory && folderHandle === (indexed || directory)) folderIndex.set(id, handle);
     }
+    if (match) d.raw.LevelId = id;
     d.baseline = text;
     d.saved = saved;
     d.dirty = JSON.stringify(d.raw) !== saved;
