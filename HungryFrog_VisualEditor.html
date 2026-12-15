@@ -495,6 +495,16 @@
   .region-art { position: absolute; inset: 13%; width: 74%; height: 74%; object-fit: contain; pointer-events: none; z-index: 2; }
   .connection-art { position: absolute; left: 2px; bottom: 2px; width: 34%; height: 30%; object-fit: contain; z-index: 4; pointer-events: none; }
   .region-art.region-badge { inset: auto 2px 2px auto; width: 35%; height: 35%; z-index: 4; }
+  .cell .barrel-content {
+    position: absolute; top: 14%; left: 22%; width: 56%; height: 56%;
+    object-fit: contain; z-index: 3; pointer-events: none;
+    border: 1px solid #795126; border-radius: 5px; background: #242022;
+  }
+  .cell .barrel-layers {
+    position: absolute; top: 73%; left: 21%; right: 21%; height: 8%;
+    border-top: 2px solid #bac3cc; border-bottom: 2px solid #768492;
+    z-index: 3; pointer-events: none;
+  }
   .cell .ice-shell {
     position: absolute; inset: 2%; width: 96%; height: 96%;
     object-fit: contain; z-index: 3; opacity: .72; pointer-events: none;
@@ -1374,7 +1384,10 @@ function iconFor(v) {
   }
   if (m === TYPE.Ice || m === TYPE.Barrel || m === TYPE.Lock) {
     const u = P.unpackWrapped(v);
-    if (m === TYPE.Barrel) return { src: boardCrate, param: u.param > 1 ? u.param : undefined };
+    if (m === TYPE.Barrel) {
+      return { src: boardCrate, contents: pieceImage(u.inner, u.color), inner: u.inner,
+        color: u.color, param: Math.max(1, u.param) };
+    }
     const inner = pieceImage(u.inner, u.color);
     const wrap = m === TYPE.Ice ? mechanicArt('ice') || ICONS.ice : mechanicArt('lock') || ICONS.locked;
     return { src: inner, wrap, param: u.param };
@@ -2505,6 +2518,17 @@ function renderBoard() {
         img.draggable = false;
         if (ico.dir !== undefined) img.style.transform = `rotate(${[-90, 90, 180, 0][ico.dir] || 0}deg)`;
         cell.appendChild(img);
+        if (m === TYPE.Barrel) {
+          const inner = el('img', 'barrel-content');
+          const hidden = ico.inner === TYPE.FrogHidden || ico.inner === TYPE.FoodHidden;
+          const contents = `${TYPE_NAME[ico.inner]}${hidden ? '' : ' · ' + (COLORS[ico.color]?.name ?? ico.color)}`;
+          inner.src = ico.contents;
+          inner.alt = '';
+          inner.draggable = false;
+          cell.appendChild(inner);
+          cell.title += ` · ${contents} · ${ico.param} layer(s)`;
+          if (ico.param > 1) cell.appendChild(el('span', 'barrel-layers'));
+        }
         if (ico.wrap) {
           const w = document.createElement('img');
           w.className = m === TYPE.Ice ? 'ice-shell' : 'lock-ico';
@@ -2888,7 +2912,7 @@ function renderCellCard(d, c, r) {
       });
       render();
     }));
-    card.appendChild(selectField('Inner', ['Frog', 'Food', 'Frog?', 'Food?'], [TYPE.Frog, TYPE.Food, TYPE.FrogHidden, TYPE.FoodHidden].indexOf(u.inner), (i) => {
+    card.appendChild(selectField(m === TYPE.Barrel ? 'Quân bên trong' : 'Inner', ['Frog', 'Food', 'Frog?', 'Food?'], [TYPE.Frog, TYPE.Food, TYPE.FrogHidden, TYPE.FoodHidden].indexOf(u.inner), (i) => {
       const inner = [TYPE.Frog, TYPE.Food, TYPE.FrogHidden, TYPE.FoodHidden][i];
       if (inner === u.inner) return;
       apply('Wrapper contents', () => {
@@ -2897,11 +2921,11 @@ function renderCellCard(d, c, r) {
       });
       render();
     }));
-    card.appendChild(el('div', 'field', `<label>Param</label><span class="val">${u.param} ${m === TYPE.Ice ? '(ice layers)' : m === TYPE.Barrel ? '(layers)' : '(KeyId)'}</span>`));
+    if (m !== TYPE.Barrel) card.appendChild(el('div', 'field', `<label>Param</label><span class="val">${u.param} ${m === TYPE.Ice ? '(ice layers)' : '(KeyId)'}</span>`));
     const wrap = el('div', 'field');
-    wrap.appendChild(el('label', '', m === TYPE.Lock ? 'KeyId' : 'Param'));
+    wrap.appendChild(el('label', '', m === TYPE.Barrel ? 'Số lớp' : m === TYPE.Lock ? 'KeyId' : 'Param'));
     const inp = el('input');
-    inp.type = 'number'; inp.min = 1; inp.max = 99; inp.value = u.param;
+    inp.type = 'number'; inp.min = 1; inp.max = 99; inp.value = m === TYPE.Barrel ? Math.max(1, u.param) : u.param;
     inp.addEventListener('change', () => {
       const p = Math.max(1, Math.min(99, Math.trunc(Number(inp.value) || 1)));
       apply(m === TYPE.Lock ? 'Change KeyId' : 'Change Param', () => {
