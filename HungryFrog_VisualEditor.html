@@ -492,23 +492,20 @@
   .queue-item { border: 1px solid #424e4b; border-radius: 5px; padding: 5px; }
   .queue-item summary { cursor: pointer; line-height: 1.45; }
   .queue-item .field { margin-top: 4px; }
-  .region-art { position: absolute; inset: 13%; width: 74%; height: 74%; object-fit: contain; pointer-events: none; z-index: 2; }
-  .connection-art { position: absolute; left: 2px; bottom: 2px; width: 34%; height: 30%; object-fit: contain; z-index: 4; pointer-events: none; }
-  .region-art.region-badge { inset: auto 2px 2px auto; width: 35%; height: 35%; z-index: 4; }
-  .cell .barrel-content {
-    position: absolute; top: 14%; left: 22%; width: 56%; height: 56%;
-    object-fit: contain; z-index: 3; pointer-events: none;
-    border: 1px solid #795126; border-radius: 5px; background: #242022;
+  .cell .mechanic-badge {
+    position: absolute; top: 1px; right: 1px; z-index: 4;
+    display: grid; place-items: center; padding: 0;
+    width: clamp(16px, calc(var(--cs) * .34), 24px); aspect-ratio: 1;
+    border: 1px solid #8292a1; border-radius: 4px; background: #19212d;
+    cursor: pointer;
   }
-  .cell .barrel-layers {
-    position: absolute; top: 73%; left: 21%; right: 21%; height: 8%;
-    border-top: 2px solid #bac3cc; border-bottom: 2px solid #768492;
-    z-index: 3; pointer-events: none;
-  }
-  .cell .ice-shell {
-    position: absolute; inset: 2%; width: 96%; height: 96%;
-    object-fit: contain; z-index: 3; opacity: .72; pointer-events: none;
-  }
+  .cell .mechanic-badge.multi-layer { box-shadow: 0 2px 0 #a7b3c0; }
+  .cell .region-badge { left: 1px; right: auto; }
+  .cell .connection-badge { left: 1px; right: auto; top: auto; bottom: 1px; }
+  .cell .mechanic-badge img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+  .cell .mechanic-badge[aria-pressed="true"], .cell .piece-target[aria-pressed="true"] { outline: 2px solid #ffd94a; }
+  .cell .piece-target { pointer-events: auto; cursor: pointer; }
+  .cell.sel .piece-target[aria-pressed="false"] { outline: none; }
 
   /* ── Board size: numeric width × height + one corner resizer ── */
   .dims {
@@ -1338,7 +1335,6 @@ function artKeyFor(v, ico) {
     return TYPE_NAME[m];
   }
   if (m === TYPE.Ice || m === TYPE.Lock || m === TYPE.KeyNormal) return null;
-  if (m === TYPE.Barrel) return 'barrel';
   if (m === TYPE.Lock) return 'lock';
   if (m === TYPE.Key) return 'key';
   if (m === TYPE.KeyNormal) return 'keyNormal';
@@ -1385,15 +1381,15 @@ function iconFor(v) {
   if (m === TYPE.Ice || m === TYPE.Barrel || m === TYPE.Lock) {
     const u = P.unpackWrapped(v);
     if (m === TYPE.Barrel) {
-      return { src: boardCrate, contents: pieceImage(u.inner, u.color), inner: u.inner,
-        color: u.color, param: Math.max(1, u.param) };
+      return { src: pieceImage(u.inner, u.color), wrap: mechanicArt('barrel') || boardCrate,
+        param: Math.max(1, u.param) };
     }
     const inner = pieceImage(u.inner, u.color);
     const wrap = m === TYPE.Ice ? mechanicArt('ice') || ICONS.ice : mechanicArt('lock') || ICONS.locked;
     return { src: inner, wrap, param: u.param };
   }
   if (m === TYPE.Key) return { src: ICONS.key, keyId: P.unpackKey(v).keyId };
-  if (m === TYPE.KeyNormal) return { src: pieceImage(TYPE.Frog, P.color(v)), wrap: mechanicArt('key'), keyId: P.unpackKeyNormal(v).keyId };
+  if (m === TYPE.KeyNormal) return { src: pieceImage(TYPE.Frog, P.color(v)), wrap: mechanicArt('key') || ICONS.key, keyId: P.unpackKeyNormal(v).keyId };
   if (m === TYPE.ExpandBox) return { src: ICONS.expandBox };
   if (m === TYPE.Rocket) return { src: ICONS.rocket };
   if (m === TYPE.BombWall) return { src: ICONS.bombWall, bomb: P.unpackBombWall(v).hasBomb };
@@ -2417,6 +2413,22 @@ function overlayAt(d, c, r) {
   return null;
 }
 
+function boardBadge(src, label, part, pressed = false) {
+  const badge = el('button', `mechanic-badge ${part}-badge`);
+  badge.type = 'button';
+  badge.title = label;
+  badge.dataset.targetPart = part;
+  badge.setAttribute('aria-label', label);
+  badge.setAttribute('aria-pressed', String(pressed));
+  const img = el('img');
+  img.src = src;
+  img.alt = '';
+  img.draggable = false;
+  if (src) badge.appendChild(img);
+  else badge.textContent = '↔';
+  return badge;
+}
+
 function renderBoard() {
   const d = doc();
   const board = document.getElementById('board');
@@ -2490,16 +2502,12 @@ function renderBoard() {
       const gid = P.id(v);
       if (gid > 0) {
         const refs = groupsReferencing(d, gid);
-        if (m >= TYPE.Frog && m <= TYPE.FoodHidden && refs.some(x => x.group === 'connection')) {
+        if (refs.some(x => x.group === 'connection')) {
           cell.classList.add('group-a');
-          const art = mechanicArt('connect');
-          if (art) {
-            const link = el('img', 'connection-art');
-            link.src = art;
-            link.alt = '';
-            link.draggable = false;
-            cell.appendChild(link);
-          }
+          const ref = refs.find(x => x.group === 'connection');
+          const link = boardBadge(mechanicArt('connect'), 'Chỉnh nhóm liên kết', 'connection');
+          link.dataset.index = ref.index;
+          cell.appendChild(link);
         }
         if (m === TYPE.BombWall && refs.some(x => x.group === 'bombwall')) cell.classList.add('group-b');
         if (state.pick) cell.classList.add('pick-on');
@@ -2507,35 +2515,37 @@ function renderBoard() {
 
       const ico = iconFor(v);
       if (ico && ico.src) {
-        const img = document.createElement('img');
-        img.className = 'ico';
-        // Tag only the plain frog/food sprites (not hidden variants, ice, keys…)
-        // so the CSS colour-lift targets exactly those pieces.
-        if (ico.kind === TYPE.Frog) img.dataset.kind = 'frog';
-        else if (ico.kind === TYPE.Food) img.dataset.kind = 'food';
-        img.src = artForCell(v, ico) || ico.src;
-        img.alt = '';
-        img.draggable = false;
-        if (ico.dir !== undefined) img.style.transform = `rotate(${[-90, 90, 180, 0][ico.dir] || 0}deg)`;
-        cell.appendChild(img);
-        if (m === TYPE.Barrel) {
-          const inner = el('img', 'barrel-content');
-          const hidden = ico.inner === TYPE.FrogHidden || ico.inner === TYPE.FoodHidden;
-          const contents = `${TYPE_NAME[ico.inner]}${hidden ? '' : ' · ' + (COLORS[ico.color]?.name ?? ico.color)}`;
-          inner.src = ico.contents;
-          inner.alt = '';
-          inner.draggable = false;
-          cell.appendChild(inner);
-          cell.title += ` · ${contents} · ${ico.param} layer(s)`;
-          if (ico.param > 1) cell.appendChild(el('span', 'barrel-layers'));
+        const hasPiece = m <= TYPE.FoodHidden || P.isWrapper(m) || m === TYPE.KeyNormal;
+        const art = artForCell(v, ico) || ico.src;
+        const selectedPart = state.selection?.c === c && state.selection?.r === r ? state.selection.part : null;
+        if (hasPiece) {
+          const img = el('img', 'ico');
+          img.src = art;
+          img.alt = '';
+          img.draggable = false;
+          if (ico.kind === TYPE.Frog) img.dataset.kind = 'frog';
+          else if (ico.kind === TYPE.Food) img.dataset.kind = 'food';
+          if (ico.wrap || ov || cell.classList.contains('group-a')) {
+            img.classList.add('piece-target');
+            img.dataset.targetPart = 'piece';
+            img.setAttribute('role', 'button');
+            img.setAttribute('aria-label', 'Chỉnh quân');
+            img.setAttribute('aria-pressed', String(selectedPart === 'piece'));
+            img.tabIndex = 0;
+            img.addEventListener('keydown', (event) => {
+              if (event.key !== 'Enter' && event.key !== ' ') return;
+              event.preventDefault();
+              img.click();
+            });
+          }
+          cell.appendChild(img);
         }
-        if (ico.wrap) {
-          const w = document.createElement('img');
-          w.className = m === TYPE.Ice ? 'ice-shell' : 'lock-ico';
-          w.src = ico.wrap;
-          w.alt = '';
-          w.draggable = false;
-          cell.appendChild(w);
+        if (ico.wrap || !hasPiece) {
+          const badge = boardBadge(ico.wrap || art, `Chỉnh ${TYPE_NAME[m]}`, 'mechanic', selectedPart === 'mechanic');
+          if (ico.dir !== undefined) badge.children[0].style.transform = `rotate(${[-90, 90, 180, 0][ico.dir] || 0}deg)`;
+          if (m === TYPE.Barrel && ico.param > 1) badge.classList.add('multi-layer');
+          if (ico.bomb === false) badge.style.filter = 'saturate(.35) brightness(.85)';
+          cell.appendChild(badge);
         }
         if (ico.param !== undefined) {
           const t = document.createElement('div');
@@ -2549,7 +2559,6 @@ function renderBoard() {
           t.textContent = 'K' + ico.keyId;
           cell.appendChild(t);
         }
-        if (ico.bomb === false) img.style.filter = 'saturate(.35) brightness(.85)';
         if (ico.dir !== undefined) {
           const a = document.createElement('div');
           a.className = 'dirarrow';
@@ -2579,13 +2588,7 @@ function renderBoard() {
         cell.appendChild(ring);
         if (c === Number(ov.obj.Position && ov.obj.Position.X) && r === Number(ov.obj.Position && ov.obj.Position.Y)) {
           const art = mechanicArt(ov.kind === 'bigbox' ? 'bigBox' : ov.kind);
-          if (art) {
-            const preview = el('img', m === TYPE.Empty ? 'region-art' : 'region-art region-badge');
-            preview.src = art;
-            preview.alt = '';
-            preview.draggable = false;
-            cell.appendChild(preview);
-          }
+          if (art) cell.appendChild(boardBadge(art, `Chỉnh ${ov.kind} #${ov.obj.ID}`, 'region'));
           const lab = document.createElement('div');
           lab.className = 'overlay-label';
           lab.style.color = ring.style.borderColor;
@@ -2657,7 +2660,7 @@ function renderInspector() {
   if (sel && sel.overlay) {
     host.appendChild(renderOverlayCard(d, sel));
   } else if (sel) {
-    host.appendChild(renderCellCard(d, sel.c, sel.r));
+    host.appendChild(renderCellCard(d, sel.c, sel.r, sel.part));
   } else {
     host.appendChild(el('div', 'empty-hint', 'Click a cell to inspect it.<br/>Right-click erases.'));
   }
@@ -2829,7 +2832,17 @@ function promptColor() {
   return n;
 }
 
-function renderCellCard(d, c, r) {
+const PIECE_TYPES = [TYPE.Frog, TYPE.Food, TYPE.FrogHidden, TYPE.FoodHidden];
+
+function wrappedPieceField(d, c, r, mechanic, value, label = 'Quân bên trong') {
+  return selectField(label, PIECE_TYPES.map(type => TYPE_NAME[type]), PIECE_TYPES.indexOf(value.inner), (i) => {
+    apply('Change wrapped piece', () => setCell(d, c, r,
+      P.packWrapped(mechanic, PIECE_TYPES[i], value.color, value.param, value.id)));
+    render();
+  });
+}
+
+function renderCellCard(d, c, r, part) {
   const v = getCell(d, c, r);
   const m = P.mechanic(v);
   const card = el('div', 'card');
@@ -2843,16 +2856,22 @@ function renderCellCard(d, c, r) {
   }
 
   const colorId = P.color(v);
-  if (colorId >= 0) {
-    const cd = COLORS[colorId] || { name: '?', hex: '#444' };
-    card.appendChild(el('div', 'field',
-      `<label>Color</label><span class="val"><span class="chip" style="background:${cd.hex};color:#fff">${cd.name} (${colorId})</span></span>`));
-    const b = el('button', 'primary', `Recolor → ${COLORS[state.color].name}`);
-    b.style.width = '100%';
-    b.addEventListener('click', () => { apply('Recolor cell', () => recolorCell(d, c, r, state.color)); render(); });
-    card.appendChild(b);
+  if (colorId >= 0 && part !== 'mechanic') {
+    card.appendChild(selectField('Màu quân', COLORS.map(color => color.name), colorId, (color) => {
+      apply('Recolor piece', () => recolorCell(d, c, r, color));
+      render();
+    }));
   }
-
+  if (part === 'piece') {
+    if (P.isWrapper(m)) card.appendChild(wrappedPieceField(d, c, r, m, P.unpackWrapped(v)));
+    else if (m >= TYPE.Frog && m <= TYPE.FoodHidden) {
+      card.appendChild(selectField('Loại quân', PIECE_TYPES.map(type => TYPE_NAME[type]), PIECE_TYPES.indexOf(m), (i) => {
+        apply('Change piece type', () => setCell(d, c, r, P.packObject(PIECE_TYPES[i], colorId, P.id(v))));
+        render();
+      }));
+    }
+    return card;
+  }
 
   // Kind-specific editors
   if (P.isPipe(m)) {
@@ -2912,15 +2931,7 @@ function renderCellCard(d, c, r) {
       });
       render();
     }));
-    card.appendChild(selectField(m === TYPE.Barrel ? 'Quân bên trong' : 'Inner', ['Frog', 'Food', 'Frog?', 'Food?'], [TYPE.Frog, TYPE.Food, TYPE.FrogHidden, TYPE.FoodHidden].indexOf(u.inner), (i) => {
-      const inner = [TYPE.Frog, TYPE.Food, TYPE.FrogHidden, TYPE.FoodHidden][i];
-      if (inner === u.inner) return;
-      apply('Wrapper contents', () => {
-        setCell(d, c, r, P.packWrapped(m, inner, u.color, u.param, u.id));
-        syncRawGrid(d);
-      });
-      render();
-    }));
+    if (part !== 'mechanic') card.appendChild(wrappedPieceField(d, c, r, m, u, m === TYPE.Barrel ? 'Quân bên trong' : 'Inner'));
     if (m !== TYPE.Barrel) card.appendChild(el('div', 'field', `<label>Param</label><span class="val">${u.param} ${m === TYPE.Ice ? '(ice layers)' : '(KeyId)'}</span>`));
     const wrap = el('div', 'field');
     wrap.appendChild(el('label', '', m === TYPE.Barrel ? 'Số lớp' : m === TYPE.Lock ? 'KeyId' : 'Param'));
@@ -2982,6 +2993,18 @@ function renderCellCard(d, c, r) {
     });
     wrap.appendChild(inp);
     card.appendChild(wrap);
+  }
+
+  if (part === 'mechanic' && (P.isWrapper(m) || m === TYPE.KeyNormal)) {
+    const inner = P.isWrapper(m) ? P.unpackWrapped(v).inner : TYPE.Frog;
+    const remove = el('button', 'danger', 'Gỡ mechanic');
+    remove.addEventListener('click', () => {
+      apply('Remove mechanic', () => setCell(d, c, r, P.packObject(inner, colorId, P.id(v))));
+      state.selection = { c, r };
+      render();
+    });
+    card.appendChild(remove);
+    return card;
   }
 
   const actions = el('div', 'row-btns');
@@ -3658,6 +3681,17 @@ function wireBoard() {
     state.record = null;
     const ov = overlayAt(d, pos.c, pos.r);
     // Click with a region tool = place a region anchored at this cell.
+    const picked = e.target.closest?.('[data-target-part]');
+    if (picked && !e.altKey) {
+      const part = picked.dataset.targetPart;
+      if (part === 'region' && ov) state.selection = { overlay: ov.kind, id: Number(ov.obj.ID) };
+      else if (part === 'connection') {
+        state.selection = null;
+        state.record = { key: 'DataConnections', index: Number(picked.dataset.index) };
+      } else state.selection = { ...pos, part };
+      render();
+      return;
+    }
     if (state.tool && state.tool.kind === 'region') {
       placeRegionAt(pos.c, pos.r, state.tool.region);
       return;
