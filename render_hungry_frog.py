@@ -85,11 +85,11 @@ def _yhex(txt, key):
     return m.group(1) if m else ""
 
 
-def decode_unity_mesh(asset_path, keep_indices=True):
+def decode_unity_mesh(asset_path, keep_indices=True, require_readable=True):
     txt = read_text(asset_path)
     if _yi(txt, "m_MeshCompression", 0) != 0:
         raise RuntimeError("compressed mesh not supported: " + asset_path)
-    if _yi(txt, "m_IsReadable", 0) != 1:
+    if require_readable and _yi(txt, "m_IsReadable", 0) != 1:
         raise RuntimeError("mesh not readable: " + asset_path)
     name = re.search(r"^\s*m_Name:\s*(\S+)\s*$", txt, re.M).group(1)
     vcount = _yi(txt, "m_VertexCount")
@@ -100,6 +100,8 @@ def decode_unity_mesh(asset_path, keep_indices=True):
     channels = [tuple(int(x) for x in e) for e in re.findall(
         r"- stream:\s*(\d+)\s*\n\s*offset:\s*(\d+)\s*\n\s*format:\s*(\d+)\s*\n\s*dimension:\s*(\d+)",
         ch_block)]
+    # Unity stores channel flags in the high nibble of dimension.
+    channels = [(stream, offset, fmt, dimension & 15) for stream, offset, fmt, dimension in channels]
     if len(channels) < 14:
         raise RuntimeError("unexpected m_Channels count %d in %s" % (len(channels), asset_path))
     stride = max(off + WIDTH[fmt] * dim for (_, off, fmt, dim) in channels)
