@@ -3904,31 +3904,6 @@ function renderInspector() {
     host.appendChild(el('div', 'empty-hint', 'Click a cell to inspect it.<br/>Right-click erases.'));
   }
 
-  // Batch helpers
-  const tools = el('div', 'card');
-  tools.appendChild(el('div', 'group-label', 'Whole board'));
-  const btnRow = el('div', 'row-btns');
-  const mk = (label, fn, cls) => {
-    const b = el('button', cls, label);
-    b.addEventListener('click', fn);
-    btnRow.appendChild(b);
-  };
-  mk('Fill empty cells', () => {
-    const tool = state.tool;
-    if (!['plain', 'object'].includes(tool.kind) || tool.type === TYPE.Empty) {
-      toast('Select a basic piece or Wall first.', true);
-      return;
-    }
-    apply('Fill empty cells', () => {
-      for (let r = 0; r < d.grid.length; r++) for (let c = 0; c < d.grid[r].length; c++) {
-        if (getCell(d, c, r) === TYPE.Empty && !overlayAt(d, c, r)) placeTool(d, tool, c, r, state.color);
-      }
-    });
-    render();
-  });
-  tools.appendChild(btnRow);
-  host.appendChild(tools);
-
   renderMechanicsList();
 }
 
@@ -5159,42 +5134,6 @@ function keyPairCard(d, c, r, v) {
     btnRow.appendChild(go);
   }
   box.appendChild(btnRow);
-
-  // Whole-pair recolour: every half takes the new KeyId in one undo step —
-  // board cells and every queued Lock / Key / KeyFrog of this KeyId. A KeyFrog
-  // keeps its piece colour and a Lock its dimensions and ID. The commit guard
-  // refuses a KeyId that already carries this role.
-  const recolor = el('div', 'field');
-  recolor.appendChild(el('label', '', 'Đổi màu cả cặp'));
-  const pick = el('select');
-  pick.title = 'Đổi KeyId của cả Lock và chìa (kể cả trong hàng chờ) cùng lúc — một bước hoàn tác';
-  // Colour 0 is not a KeyId: it can never pair, so it is not offered.
-  for (const option of COLORS) {
-    if (Number(option.id) === 0) continue;
-    const item = el('option', '', `${option.name} · ${option.id}`);
-    item.value = String(option.id);
-    if (option.id === keyId) item.selected = true;
-    pick.appendChild(item);
-  }
-  decorateColorSelect(pick);
-  pick.addEventListener('change', () => {
-    const next = Math.trunc(Number(pick.value));
-    if (!Number.isInteger(next) || next <= 0 || next === keyId) { render(); return; }
-    const halves = [...keys, ...group.locks];
-    apply(`Recolor pair KeyId ${keyId} → ${next}`, () => {
-      if (!halves.length && !queued.length) setKeyIdAt(d, c, r, next);
-      for (const half of halves) setKeyIdAt(d, half.c, half.r, next);
-      for (const q of queued) setQueuedKeyIdAt(q.item, q.item.Id, next);
-      syncRawGrid(d);
-    });
-    if (doc() !== d) return;
-    // Point the ring at the KeyId that actually committed, read back from data.
-    const done = keyIdOf(getCell(d, c, r));
-    state.keyFocus = Number.isInteger(done) && done > 0 ? done : null;
-    render();
-  });
-  recolor.appendChild(pick);
-  box.appendChild(recolor);
 
   // One-click partner in the selected row. Disabled once the opposite role
   // exists (board or queue), so it can never build a second half.
