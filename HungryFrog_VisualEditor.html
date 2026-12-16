@@ -4696,7 +4696,7 @@ function renderCellCard(d, c, r, part) {
     card.appendChild(selectField('Màu quân', COLORS.map(color => color.name), colorId, (color) => {
       apply('Recolor piece', () => recolorCell(d, c, r, color));
       render();
-    }));
+    }, true));
   }
   // A Lock's palette colour IS its KeyId: the same swatch sets the pair, the
   // tint on the board and this field, so the two can never drift apart.
@@ -4707,7 +4707,7 @@ function renderCellCard(d, c, r, part) {
       // pair card's button does that atomically instead.
       if (keyId !== u.keyId) toast('Đổi KeyId của ổ phải đổi cả cặp — dùng nút "Đổi màu cả cặp" bên dưới.', true);
       render();
-    }));
+    }, true));
   }
   if (part === 'piece') {
     if (P.isWrapper(m)) card.appendChild(wrappedPieceField(d, c, r, m, P.unpackWrapped(v)));
@@ -5165,6 +5165,7 @@ function keyPairCard(d, c, r, v) {
     if (option.id === keyId) item.selected = true;
     pick.appendChild(item);
   }
+  decorateColorSelect(pick);
   pick.addEventListener('change', () => {
     const next = Math.trunc(Number(pick.value));
     if (!Number.isInteger(next) || next <= 0 || next === keyId) { render(); return; }
@@ -5374,7 +5375,7 @@ function queueEditor(owner, key = 'ListObjects', mode = 'position', box = null) 
       row.appendChild(selectField('Loại quân', kinds.map(kind => TYPE_NAME[kind]), Math.max(0, kinds.indexOf(type)),
         i => updatePiece(kinds[i], color, param || 1, inner)));
       row.appendChild(selectField('Màu quân', COLORS.map(c => c.name), color,
-        i => updatePiece(type, i, param, inner)));
+        i => updatePiece(type, i, param, inner), true));
       if (wrapper) {
         row.appendChild(selectField('Quân bên trong', kinds.slice(0, 4).map(kind => TYPE_NAME[kind]), inner - 1,
           i => updatePiece(type, color, param, i + 1)));
@@ -5513,7 +5514,36 @@ function groupMembership(d, id, cellValue) {
   return card;
 }
 
-function selectField(label, options, value, onChange) {
+// Colour pickers: paint every option with its own colour (readable text on
+// top) and keep a swatch stripe on the closed select for the current pick.
+function colorById(id) {
+  return COLORS.find(col => Number(col.id) === Number(id));
+}
+function readableOn(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) return '#000';
+  const n = parseInt(m[1], 16);
+  const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return lum > 0.6 ? '#111' : '#fff';
+}
+function decorateColorSelect(sel, idOf = (o) => Number(o.value)) {
+  for (const o of sel.options) {
+    const col = colorById(idOf(o));
+    if (!col) continue;
+    o.style.backgroundColor = col.hex;
+    o.style.color = readableOn(col.hex);
+  }
+  const sync = () => {
+    const o = sel.options[sel.selectedIndex];
+    const col = o && colorById(idOf(o));
+    sel.style.borderLeft = col ? `14px solid ${col.hex}` : '';
+  };
+  sync();
+  sel.addEventListener('change', sync);
+  return sel;
+}
+
+function selectField(label, options, value, onChange, isColor = false) {
   const wrap = el('div', 'field');
   wrap.appendChild(el('label', '', label));
   const sel = el('select');
@@ -5523,6 +5553,7 @@ function selectField(label, options, value, onChange) {
     if (i === Number(value)) o.selected = true;
     sel.appendChild(o);
   });
+  if (isColor) decorateColorSelect(sel, (o) => COLORS[Number(o.value)]?.id);
   sel.addEventListener('change', () => onChange(Number(sel.value)));
   wrap.appendChild(sel);
   return wrap;
