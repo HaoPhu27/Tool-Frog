@@ -310,6 +310,41 @@
   #lvModal .hint.err { color: #ff9b8f; }
   #lvModal .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 
+  /* ── Color tools: compact topbar buttons + two modal swaps ── */
+  button.compact { padding: 3px 8px; border-radius: 999px; font-size: 11.5px; line-height: 1.35; }
+  #colorModal, #swapModal {
+    position: fixed; inset: 0; z-index: 6000; display: none;
+    align-items: center; justify-content: center; background: rgba(0,0,0,.55);
+  }
+  #colorModal.on, #swapModal.on { display: flex; }
+  #colorModal .box, #swapModal .box {
+    width: min(520px, 94vw); max-height: 88vh; display: flex; flex-direction: column;
+    background: var(--panel2); border: 1px solid var(--line2); border-radius: 14px;
+    box-shadow: var(--shadow); overflow: hidden;
+  }
+  #colorModal .head, #swapModal .head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--line); font-weight: 800; }
+  #colorModal .body, #swapModal .body { padding: 12px 14px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+  #colorModal label, #swapModal label { font-size: 11px; color: #9fd0a2; font-weight: 700; margin-top: 4px; }
+  #colorModal .hint, #swapModal .hint { min-height: 16px; font-size: 11.5px; color: #7f9a82; white-space: pre-wrap; }
+  #colorModal .hint.err, #swapModal .hint.err { color: #ff9b8f; }
+  #colorModal .actions, #swapModal .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+  .swatch-grid { display: grid; grid-template-columns: repeat(9, 1fr); gap: 5px; }
+  .swatch-btn {
+    position: relative; aspect-ratio: 1; border-radius: 7px; border: 2px solid transparent;
+    box-shadow: 0 0 0 1px rgba(0,0,0,.65) inset; padding: 0; cursor: pointer;
+  }
+  .swatch-btn:hover { filter: brightness(1.12); }
+  .swatch-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .swatch-btn[aria-pressed="true"] { border-color: var(--gold); box-shadow: 0 0 0 2px #000 inset; }
+  .swatch-btn[aria-disabled="true"] { opacity: .3; cursor: default; filter: none; }
+  .swatch-preview { margin-top: 4px; font-size: 11px; color: #cfe9cf; display: flex; flex-direction: column; gap: 2px; }
+  .swatch-preview b { color: var(--gold); }
+  #swapPreview { flex-direction: row; flex-wrap: wrap; gap: 6px; }
+  .color-result { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line2); border-radius: 6px; padding: 2px 6px; }
+  .color-result img { width: 24px; height: 24px; }
+  .color-count input { width: 64px; margin-left: 8px; }
+  .swatch-preview .muted { color: var(--muted); }
+
   #toasts { position: fixed; right: 14px; bottom: 14px; z-index: 7000; display: flex; flex-direction: column; gap: 8px; }
   .toast {
     background: #22402a; border: 1px solid #4d7a4f; border-left: 4px solid var(--lime);
@@ -734,6 +769,10 @@
     <button id="btnUndo" title="Undo (Ctrl+Z)">↶ Undo</button>
     <button id="btnRedo" title="Redo (Ctrl+Y)">↷ Redo</button>
     <button id="btnReveal" title="Hiện quân ẩn — hiện loại và màu thật của ếch/thức ăn ẩn thay vì dấu ?">👁 Hiện quân ẩn</button>
+    <div class="pills" role="group" aria-label="Công cụ màu">
+      <button id="btnRecolorAll" class="compact" aria-haspopup="dialog" aria-expanded="false" title="Đổi toàn bộ quân của một màu sang màu khác (một bước hoàn tác)">🎨 Đổi màu</button>
+      <button id="btnColorMix" class="compact" aria-haspopup="dialog" aria-expanded="false" title="Chia lại màu ếch/thức ăn theo bộ màu đã chọn, giữ nguyên tỉ lệ 1 ếch : 2 thức ăn">🔀 Phân phối màu</button>
+    </div>
     <button id="btnExport" class="primary" title="Write the edited level back into its source file (Ctrl+S)">💾 Export</button>
   </header>
 
@@ -824,6 +863,36 @@
     </div>
   </div>
 </form></div>
+<div id="colorModal"><div class="box" role="dialog" aria-modal="true" aria-labelledby="colorModalTitle" aria-describedby="colorModalHint">
+  <div class="head"><span id="colorModalTitle">🎨 Đổi màu toàn bộ</span><button type="button" id="colorModalClose" title="Hủy (Esc)" aria-label="Đóng hộp thoại đổi màu">✕</button></div>
+  <div class="body">
+    <label id="colorSrcLabel">Màu nguồn</label>
+    <div id="colorSrcGrid" class="swatch-grid" role="group" aria-labelledby="colorSrcLabel"></div>
+    <label id="colorDstLabel">Màu đích</label>
+    <div id="colorDstGrid" class="swatch-grid" role="group" aria-labelledby="colorDstLabel"></div>
+    <div id="colorPreview" class="swatch-preview" role="status" aria-live="polite"></div>
+    <div id="colorModalHint" class="hint" role="status"></div>
+    <div class="actions">
+      <button type="button" id="colorModalCancel">Hủy</button>
+      <button type="button" id="colorModalApply" class="primary">Đổi màu</button>
+    </div>
+  </div>
+</div></div>
+<div id="swapModal"><div class="box" role="dialog" aria-modal="true" aria-labelledby="swapModalTitle" aria-describedby="swapModalHint">
+  <div class="head"><span id="swapModalTitle">🔀 Phân phối màu</span><button type="button" id="swapModalClose" title="Hủy (Esc)" aria-label="Đóng hộp thoại phân phối màu">✕</button></div>
+  <div class="body">
+    <label class="color-count">Số màu <input id="swapCount" type="number" min="1" max="27" value="1" title="Số màu cần tự phân phối" /></label>
+    <label id="swapGridLabel">Bộ màu</label>
+    <div id="swapGrid" class="swatch-grid" role="group" aria-labelledby="swapGridLabel"></div>
+    <div id="swapPreview" class="swatch-preview" role="status" aria-live="polite"></div>
+    <div id="swapModalHint" class="hint" role="status"></div>
+    <div class="actions">
+      <button type="button" id="swapPreset" title="Chọn toàn bộ màu đang có trong level">Chọn tất cả màu hiện có</button>
+      <button type="button" id="swapModalCancel">Hủy</button>
+      <button type="button" id="swapModalApply" class="primary">Phân phối</button>
+    </div>
+  </div>
+</div></div>
 <div id="ghost"></div>
 <div id="toasts"></div>
 
@@ -2564,20 +2633,11 @@ function renderPalettes() {
     b.className = 'swatch' + (state.color === col.id ? ' active' : '');
     b.style.background = col.hex;
     b.title = `${col.name} (${col.id})`;
-    b.addEventListener('click', (e) => {
-      // Shift+click = bake the previous color into every cell/queued item of this color.
-      if (e.shiftKey && state.color !== col.id) {
-        const d = doc();
-        const from = state.color;
-        state.color = col.id;
-        if (d) apply(`Recolor all ${COLORS[from].name}→${col.name}`, () => recolorAll(d, from, col.id));
-        toast(`Recolored all ${COLORS[from].name} → ${COLORS[col.id].name} across board and queues`);
-      } else {
-        state.color = col.id;
-      }
+    // Clicking a swatch only picks the paint color; bulk recolor lives in the topbar modal.
+    b.addEventListener('click', () => {
+      state.color = col.id;
       renderPalettes();
       renderInspector();
-      if (e.shiftKey) renderBoard();
     });
     sw.appendChild(b);
   }
@@ -3084,12 +3144,6 @@ function renderInspector() {
     b.addEventListener('click', fn);
     btnRow.appendChild(b);
   };
-  mk('Recolor all ' + COLORS[state.color].name, () => {
-    const from = promptColor();
-    if (from === null) return;
-    apply(`Recolor ${from}→${state.color}`, () => recolorAll(d, from, state.color));
-    render();
-  });
   mk('Fill empty cells', () => {
     const tool = state.tool;
     if (!['plain', 'object'].includes(tool.kind) || tool.type === TYPE.Empty) {
@@ -3181,6 +3235,369 @@ function foodBalance(d) {
   return { rows, deficits, surpluses };
 }
 
+/* ── Colour tools: bulk recolor + palette mix ─────────────────────
+ * Both tools only ever rewrite the colour field of pieces that already exist
+ * (board cells and the four authored queues). Nothing is placed, deleted or
+ * converted; IDs, wrappers, geometry and group memberships stay identical.
+ * Every change goes through one `apply()` commit, so Ctrl+Z reverts it whole. */
+
+const QUEUE_KEYS = ['DataObjectPipes', 'DataObjectExpandBoxes', 'DataObjectElevators', 'DataObjectBigBoxes'];
+
+function colorInventory(d) {
+  const entries = [];
+  const { rows, cols } = gridSize(d.grid);
+  const anchors = new Map();
+  const add = (value, c, r, delay, write) => {
+    const v = Number(value);
+    if (!Number.isSafeInteger(v) || v <= 0) return;
+    const piece = innerPiece(v);
+    if (!piece.isPiece) return;
+    entries.push({
+      c, r, delay, color: piece.color, rank: entries.length,
+      isFrog: piece.type === TYPE.Frog || piece.type === TYPE.FrogHidden,
+      apply(to) { if (piece.color !== to) write(P.withColor(v, to)); },
+    });
+  };
+  for (const [r, row] of d.grid.entries()) {
+    for (const [c, value] of row.entries()) {
+      const type = P.mechanic(value);
+      const key = P.isPipe(type) ? 'DataObjectPipes' : type === TYPE.ExpandBox ? 'DataObjectExpandBoxes' : null;
+      if (key) anchors.set(`${key}:${P.id(value)}`, { c, r });
+      add(value, c, r, 0, packed => { row[c] = packed; });
+    }
+  }
+  for (const key of QUEUE_KEYS) {
+    for (const owner of d.raw[key] || []) {
+      const pos = owner.Position;
+      const anchor = anchors.get(`${key}:${owner.ID}`) || { c: Number(pos?.X ?? owner.X) || 0, r: Number(pos?.Y ?? owner.Y) || 0 };
+      for (const [i, item] of (owner.ListObjects || []).entries()) {
+        if (!item) continue;
+        let { c, r } = anchor;
+        let order = Number(item.Position ?? item.Order ?? i) || 0;
+        if (key === 'DataObjectElevators') {
+          c += Number(item.Column) || 0;
+          r += Math.max(0, (Number(owner.Arena?.Y) || 1) - 1 - order);
+        } else if (key === 'DataObjectBigBoxes') {
+          c += Number(item.X) || 0;
+          r += Number(item.Y) || 0;
+        }
+        c = Math.max(0, Math.min(cols - 1, Math.trunc(c)));
+        r = Math.max(0, Math.min(rows - 1, Math.trunc(r)));
+        add(item.Id, c, r, 1 + Math.max(0, order), packed => { item.Id = packed; });
+      }
+    }
+  }
+  const present = [...new Set(entries.map(entry => entry.color))]
+    .filter(id => COLORS[id]).sort((a, b) => a - b);
+  return { entries, present };
+}
+
+function colorName(id) { return COLORS[id]?.name ?? String(id); }
+function frogSprite(id) { return pieceImage(TYPE.Frog, id); }
+function foodSprite(id) { return pieceImage(TYPE.Food, id); }
+
+/** Live board counts for one colour, used by both modal previews. */
+function presentCounts(entries) {
+  const map = new Map();
+  for (const e of entries) {
+    const slot = map.get(e.color) || { frogs: 0, foods: 0 };
+    if (e.isFrog) slot.frogs += 1; else slot.foods += 1;
+    map.set(e.color, slot);
+  }
+  return map;
+}
+
+/** "3 ếch (🐸) · 6 thức ăn (🍎) · chờ 1/2 · bọc 0/1" for one resulting slot. */
+function countSummary(frogs, foods) {
+  return `${frogs} ếch · ${foods} thức ăn`;
+}
+
+function ratioProblem(frogs, foods) {
+  if (!frogs) return 'Chưa có ếch. Hãy đặt ít nhất 1 ếch và cân bằng thức ăn trước khi phân phối.';
+  const missing = frogs * FOODS_PER_FROG - foods;
+  if (!missing) return '';
+  const count = Math.abs(missing);
+  const frogChange = count % FOODS_PER_FROG === 0
+    ? ` Hoặc ${missing > 0 ? 'bớt' : 'thêm'} ${count / FOODS_PER_FROG} ếch.` : '';
+  return `Có ${frogs} ếch và ${foods} thức ăn. Hãy ${missing > 0 ? 'thêm' : 'bớt'} ${count} thức ăn cho đủ tỷ lệ 1:2.${frogChange}`;
+}
+
+function colorToolContext() {
+  const d = doc();
+  if (d) return { d, inv: colorInventory(d) };
+  toast('Chưa mở level nào.', true);
+  return null;
+}
+
+/* ── Tool 1: recolor every piece of one colour ──────────────────── */
+
+const colorModal = { open: false, src: null, dst: null };
+
+function setColorHint(id, text, isError = false) {
+  const hint = document.getElementById(id);
+  if (!hint) return;
+  hint.textContent = text;
+  hint.classList.toggle('err', isError);
+}
+
+function swatchButton(color, label, onPick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'swatch-btn';
+  b.style.background = color.hex;
+  b.title = label;
+  b.setAttribute('aria-label', label);
+  b.addEventListener('click', onPick);
+  return b;
+}
+
+/** Renders both swatch grids and the preview for the current src/dst pair. */
+function renderColorModal(focusColor, focusGrid) {
+  const d = doc();
+  const inv = d ? colorInventory(d) : { entries: [], present: [] };
+  const srcGrid = document.getElementById('colorSrcGrid');
+  const dstGrid = document.getElementById('colorDstGrid');
+  if (!srcGrid || !dstGrid) return;
+  const counts = presentCounts(inv.entries);
+  srcGrid.innerHTML = '';
+  dstGrid.innerHTML = '';
+
+  if (!inv.present.length) {
+    srcGrid.appendChild(el('span', 'muted', 'Level chưa có quân nào có màu.'));
+    colorModal.src = colorModal.dst = null;
+  } else if (!inv.present.includes(colorModal.src)) {
+    // Never preselect an absent colour — default to the largest present one.
+    colorModal.src = inv.present.slice().sort((a, b) => (counts.get(b).foods + counts.get(b).frogs) - (counts.get(a).foods + counts.get(a).frogs) || a - b)[0];
+  }
+
+  for (const id of inv.present) {
+    const col = COLORS[id];
+    const n = counts.get(id);
+    const label = `${col.name} (${id}) — ${countSummary(n.frogs, n.foods)}`;
+    const b = swatchButton(col, label, () => { colorModal.src = id; renderColorModal(id, srcGrid); });
+    b.setAttribute('aria-pressed', String(colorModal.src === id));
+    srcGrid.appendChild(b);
+    if (focusGrid === srcGrid && focusColor === id) b.focus();
+  }
+  if (colorModal.dst === null || !COLORS[colorModal.dst]) colorModal.dst = colorModal.src;
+  for (const col of COLORS) {
+    const isSrc = col.id === colorModal.src;
+    const b = swatchButton(col, `${col.name} (${col.id})${isSrc ? ' — đang là màu nguồn' : ''}`, () => {
+      if (colorModal.src === col.id) return;
+      colorModal.dst = col.id;
+      renderColorModal(col.id, dstGrid);
+    });
+    b.setAttribute('aria-pressed', String(colorModal.dst === col.id));
+    if (isSrc) b.setAttribute('aria-disabled', 'true');
+    dstGrid.appendChild(b);
+    if (focusGrid === dstGrid && focusColor === col.id) b.focus();
+  }
+
+  const preview = document.getElementById('colorPreview');
+  const applyBtn = document.getElementById('colorModalApply');
+  const n = colorModal.src !== null ? counts.get(colorModal.src) : null;
+  if (!n) {
+    preview.innerHTML = '<span class="muted">Không có gì để đổi.</span>';
+    setColorHint('colorModalHint', 'Chọn một màu đang có trong level.', true);
+    if (applyBtn) applyBtn.disabled = true;
+    return;
+  }
+  const from = COLORS[colorModal.src], to = COLORS[colorModal.dst];
+  preview.innerHTML = `
+    <span><img src="${frogSprite(from.id)}" alt="ếch ${from.name}" style="width:22px;height:22px;vertical-align:-6px;border-radius:4px" />
+    <img src="${frogSprite(to.id)}" alt="ếch ${to.name}" style="width:22px;height:22px;vertical-align:-6px;border-radius:4px;margin-left:2px" />
+    &nbsp;${from.name} → <b>${to.name}</b></span>
+    <span><img src="${foodSprite(from.id)}" alt="thức ăn ${from.name}" style="width:22px;height:22px;vertical-align:-6px;border-radius:4px" />
+    <img src="${foodSprite(to.id)}" alt="thức ăn ${to.name}" style="width:22px;height:22px;vertical-align:-6px;border-radius:4px;margin-left:2px" />
+    &nbsp;${n.frogs} ếch + ${n.foods} thức ăn</span>`;
+  setColorHint('colorModalHint', from.id === to.id
+    ? 'Chọn một màu đích khác màu nguồn.'
+    : `Đổi toàn bộ ${n.frogs} ếch và ${n.foods} thức ăn màu ${from.name} sang ${to.name} — trên bàn và trong cả 4 hàng chờ.`, from.id === to.id);
+  if (applyBtn) applyBtn.disabled = from.id === to.id;
+}
+
+function openColorModal() {
+  const ctx = colorToolContext();
+  if (!ctx) return;
+  colorModal.open = true;
+  colorModal.src = ctx.inv.present.includes(state.color) ? state.color : null;
+  colorModal.dst = null;
+  document.getElementById('colorModal').classList.add('on');
+  renderColorModal();
+  document.getElementById('btnRecolorAll')?.setAttribute('aria-expanded', 'true');
+  document.querySelector('#colorModal .swatch-btn[aria-pressed="true"]')?.focus();
+}
+
+function closeColorModal() {
+  colorModal.open = false;
+  document.getElementById('colorModal').classList.remove('on');
+  document.getElementById('btnRecolorAll')?.setAttribute('aria-expanded', 'false');
+  document.getElementById('btnRecolorAll')?.focus();
+}
+
+function commitColorModal() {
+  const ctx = colorToolContext();
+  if (!ctx) return;
+  const { src, dst } = colorModal;
+  if (src === dst || !ctx.inv.present.includes(src) || !COLORS[dst]) return;
+  apply(`Đổi ${colorName(src)} → ${colorName(dst)}`, () => recolorAll(ctx.d, src, dst));
+  closeColorModal();
+  render();
+}
+
+/* ── Tool 2: shuffle the palette with equal quotas ──────────────── */
+
+const swapModal = { open: false, selected: new Set() };
+
+/** Distance to the top exit through the board shape. Occupants can move during play. */
+function exitDistances(d) {
+  const depth = d.grid.map(row => row.map(() => Infinity));
+  const cells = [];
+  const visit = (c, r, distance) => {
+    if (depth[r]?.[c] !== Infinity || isSolidCell(d.grid[r][c])) return;
+    depth[r][c] = distance;
+    cells.push([c, r]);
+  };
+  for (let c = 0; c < (d.grid[0]?.length || 0); c++) visit(c, 0, 0);
+  for (let i = 0; i < cells.length; i++) {
+    const [c, r] = cells[i];
+    const next = depth[r][c] + 1;
+    visit(c - 1, r, next);
+    visit(c + 1, r, next);
+    visit(c, r - 1, next);
+    visit(c, r + 1, next);
+  }
+  return depth;
+}
+
+function planPaletteMix(d, entries, colors) {
+  const distances = exitDistances(d);
+  const depth = entry => (Number.isFinite(distances[entry.r]?.[entry.c])
+    ? distances[entry.r][entry.c] : 2 * BOARD_MAX + entry.r) + entry.delay;
+  const byExit = (a, b) => depth(a) - depth(b) || a.c - b.c || a.rank - b.rank;
+  const frogs = entries.filter(entry => entry.isFrog).sort(byExit);
+  const foods = new Set(entries.filter(entry => !entry.isFrog).sort(byExit));
+  // Alternate colors in exit order. Each frog claims two unused foods that
+  // minimize spatial distance and difference in estimated release depth.
+  frogs.forEach((frog, i) => {
+    const color = colors[i % colors.length];
+    frog.apply(color);
+    for (let j = 0; j < FOODS_PER_FROG; j++) {
+      let best;
+      let bestScore = Infinity;
+      for (const food of foods) {
+        const score = Math.abs(frog.c - food.c) + Math.abs(frog.r - food.r) + Math.abs(depth(frog) - depth(food));
+        if (score < bestScore) { best = food; bestScore = score; }
+      }
+      if (!best) throw new Error('Thiếu thức ăn trong lúc phân phối.');
+      best.apply(color);
+      foods.delete(best);
+    }
+  });
+}
+
+function paletteProblem(frogs, foods, colors) {
+  return ratioProblem(frogs, foods)
+    || (!colors.length ? 'Chọn ít nhất một màu.' : '')
+    || (colors.length > frogs ? `Có ${frogs} ếch và ${colors.length} màu. Bớt ${colors.length - frogs} màu để mỗi màu có ít nhất 1 ếch.` : '');
+}
+
+function renderSwapModal(focusColor) {
+  const inv = doc() ? colorInventory(doc()) : { entries: [], present: [] };
+  const grid = document.getElementById('swapGrid');
+  grid.innerHTML = '';
+  const colors = [...swapModal.selected].sort((a, b) => a - b);
+  const frogs = inv.entries.filter(entry => entry.isFrog).length;
+  const foods = inv.entries.length - frogs;
+  const problem = paletteProblem(frogs, foods, colors);
+  for (const col of COLORS) {
+    const b = swatchButton(col, col.name, () => {
+      if (swapModal.selected.has(col.id)) swapModal.selected.delete(col.id);
+      else swapModal.selected.add(col.id);
+      renderSwapModal(col.id);
+    });
+    b.setAttribute('aria-pressed', String(swapModal.selected.has(col.id)));
+    grid.appendChild(b);
+    if (focusColor === col.id) b.focus();
+  }
+  const count = document.getElementById('swapCount');
+  count.max = String(Math.max(1, Math.min(frogs, COLORS.length)));
+  count.value = String(colors.length);
+  document.getElementById('swapPreset').disabled = !inv.present.length || inv.present.length > frogs;
+  document.getElementById('swapPreview').innerHTML = !problem ? colors.map((id, i) => {
+    const total = Math.floor(frogs / colors.length) + (i < frogs % colors.length ? 1 : 0);
+    return `<span class="color-result" title="${colorName(id)}"><img src="${frogSprite(id)}" alt="Ếch ${colorName(id)}"> ${total} <img src="${foodSprite(id)}" alt="Thức ăn ${colorName(id)}"> ${total * FOODS_PER_FROG}</span>`;
+  }).join('') : '';
+  setColorHint('swapModalHint', problem, Boolean(problem));
+  document.getElementById('swapModalApply').disabled = Boolean(problem);
+}
+
+function openSwapModal() {
+  const ctx = colorToolContext();
+  if (!ctx) return;
+  const frogs = ctx.inv.entries.filter(entry => entry.isFrog).length;
+  swapModal.selected = new Set(ctx.inv.present.length && ctx.inv.present.length <= frogs ? ctx.inv.present : [3]);
+  swapModal.open = true;
+  document.getElementById('swapModal').classList.add('on');
+  renderSwapModal();
+  document.getElementById('btnColorMix').setAttribute('aria-expanded', 'true');
+  document.querySelector('#swapModal .swatch-btn[aria-pressed="true"]')?.focus();
+}
+
+function closeSwapModal() {
+  swapModal.open = false;
+  document.getElementById('swapModal').classList.remove('on');
+  document.getElementById('btnColorMix').setAttribute('aria-expanded', 'false');
+  document.getElementById('btnColorMix').focus();
+}
+
+function commitSwapModal() {
+  const ctx = colorToolContext();
+  if (!ctx) return;
+  const { d, inv } = ctx;
+  const colors = [...swapModal.selected].sort((a, b) => a - b);
+  const frogs = inv.entries.filter(entry => entry.isFrog).length;
+  if (paletteProblem(frogs, inv.entries.length - frogs, colors)) return;
+  apply('Phân phối màu', () => {
+    planPaletteMix(d, inv.entries, colors);
+    const result = foodBalance(d).rows;
+    if (result.length !== colors.length || result.some(row => row.frogs < 1 || row.delta !== 0)) {
+      throw new Error('Phân phối chưa cân bằng.');
+    }
+  });
+  closeSwapModal();
+  render();
+}
+
+function wireColorTools() {
+  const on = (id, fn) => document.getElementById(id)?.addEventListener('click', fn);
+  on('btnRecolorAll', openColorModal);
+  on('btnColorMix', openSwapModal);
+  on('colorModalClose', closeColorModal);
+  on('colorModalCancel', closeColorModal);
+  on('swapModalClose', closeSwapModal);
+  on('swapModalCancel', closeSwapModal);
+  on('colorModalApply', commitColorModal);
+  on('swapModalApply', commitSwapModal);
+  document.getElementById('swapCount').addEventListener('change', event => {
+    const input = event.target;
+    const available = [...new Set([...swapModal.selected, 3, 7, 9, 0, 6, ...COLORS.map(col => col.id)])];
+    const count = Math.min(Number(input.max), Math.max(1, Math.trunc(Number(input.value) || 1)));
+    swapModal.selected = new Set(available.slice(0, count));
+    renderSwapModal();
+  });
+  on('swapPreset', () => {
+    const d = doc();
+    if (!d) return;
+    const inv = colorInventory(d);
+    swapModal.selected = new Set(inv.present);
+    renderSwapModal();
+  });
+  // Backdrop click = cancel, same as the new-level form.
+  on('colorModal', (e) => { if (e.target.id === 'colorModal') closeColorModal(); });
+  on('swapModal', (e) => { if (e.target.id === 'swapModal') closeSwapModal(); });
+}
+
 /** Export uses the same rule: any color off 2 foods per frog blocks the write. */
 function balanceBlockers(d) {
   const { rows } = foodBalance(d);
@@ -3231,15 +3648,6 @@ function balanceCard(d) {
   host.appendChild(el('div', 'bal-foot muted',
     `${total} frog(s), counted on the board, inside wrappers, hidden, KeyFrog and every ListObjects queue. Export requires exactly ${FOODS_PER_FROG} food per frog in each colour.`));
   return host;
-}
-
-function promptColor() {
-  const names = COLORS.map((c) => `${c.id}=${c.name}`).join(', ');
-  const raw = prompt(`Recolor every cell of which color? (${names})`, String(state.color));
-  if (raw === null) return null;
-  const n = Number(raw);
-  if (!Number.isInteger(n) || n < 0 || n > 26) { toast('Color must be 0..26', true); return null; }
-  return n;
 }
 
 const PIECE_TYPES = [TYPE.Frog, TYPE.Food, TYPE.FrogHidden, TYPE.FoodHidden];
@@ -5255,6 +5663,21 @@ async function exportDoc() {
 
 window.addEventListener('keydown', (e) => {
   if (newLevelOpen() && e.key === 'Escape') { e.preventDefault(); hideNewLevel(); return; }
+  // Colour tools are modal: Escape cancels without touching the level.
+  if (colorModal.open && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeColorModal(); return; }
+  if (swapModal.open && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSwapModal(); return; }
+  if (colorModal.open || swapModal.open) {
+    if (e.key === 'Tab') {
+      const modal = document.getElementById(colorModal.open ? 'colorModal' : 'swapModal');
+      const controls = [...modal.querySelectorAll('button:not(:disabled), input:not(:disabled)')];
+      const first = controls[0], last = controls.at(-1);
+      if (!modal.contains(document.activeElement) || document.activeElement === (e.shiftKey ? first : last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first)?.focus();
+      }
+    }
+    return;
+  }
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); exportDoc(); return; }
   if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); openFolderPicker(); return; }
@@ -5588,6 +6011,7 @@ function boot() {
   });
 
   wireBoard();
+  wireColorTools();
   renderPalettes();
   renderLegend();
   render();
