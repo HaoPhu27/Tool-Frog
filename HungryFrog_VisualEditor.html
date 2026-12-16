@@ -130,6 +130,9 @@
   .tool.drag-origin { opacity: .45; }
 
   .swatches { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
+  /* Lock stamp sizes: 1x1, then the 1xN and Nx1 shapes Unity allows. */
+  .lock-size { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+  .lock-size button { padding: 5px 2px; font-size: 11.5px; font-weight: 700; }
   .swatch {
     aspect-ratio: 1; border-radius: 6px; border: 2px solid transparent; cursor: pointer;
     box-shadow: 0 0 0 1px rgba(0,0,0,.5) inset;
@@ -577,6 +580,21 @@
   }
   .cell.wrapped .ico { position: relative; z-index: 2; }
   .cell.wrapped.hidden-piece .ico { opacity: .92; }
+  /* ── Lock: a standalone blocker over one or more path cells ──
+     The value sits on the anchor cell; the extra cells are Empty in the data
+     and only reserved. The badge and the footprint outline stretch over them,
+     so a 1×N or N×1 Lock reads as one barrier. */
+  .cell.lock-span { z-index: 5; }
+  .cell.lock-part.lock-child { background: #0f172a55; box-shadow: inset 0 0 0 1.5px #64748b55; }
+  .cell .lock-badge {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: 62%; height: 62%; border-radius: 10px; margin: 0;
+  }
+  .cell .lock-badge img { width: 100%; height: 100%; object-fit: contain; }
+  .cell .lock-dims {
+    position: absolute; z-index: 6; left: 0; top: 0; border-radius: 8px;
+    border: 2px dashed #cbd5e1aa; pointer-events: none;
+  }
   /* Region mechanics (BigBox / Elevator / Curtain) own an area, not one cell. */
   .cell .overlay { z-index: 3; }
   .cell.region-edge .overlay { border-style: solid; border-width: 2px; }
@@ -873,6 +891,11 @@
         <div class="current-color"><i id="curSwatch"></i><span id="curColorName">Green (3)</span></div>
         <div class="swatches" id="swatches"></div>
       </div>
+      <div class="group" id="lockSizeGroup" hidden>
+        <div class="group-label">Lock size — swatch = KeyId</div>
+        <div class="lock-size" id="lockSize"></div>
+        <div class="muted" id="lockSizeHint" style="font-size:11px"></div>
+      </div>
     </aside>
 
     <section id="stage">
@@ -1026,11 +1049,16 @@ function validateMechanicLevel(raw) {
   }
 
   const digit = (value, position) => Math.trunc(value / position) % 100;
-  const wrappers = new Set([7, 8, 10]);
+  // Ice (7) and Barrel (8) wrap a piece. Lock (10) does NOT: it is a standalone
+  // path blocker, {Height}{Width}{ID:D3}{KeyId:D2}{Type:D2}.
+  const wrappers = new Set([7, 8]);
   const isPiece = type => type >= 1 && type <= 4;
+  // Without abs(), Math.trunc(-2/100) === -0 and ( -0 % 1000 ) === -0, which
+  // prints as "-0" in errors. Walls are skipped, but the guard costs nothing.
   const idOf = (value, type) => {
+    // Lock (10) and KeyFrog (11) carry ID above the {Height}{Width} digits.
     const scale = wrappers.has(type) ? 100000000 : type === 11 ? 1000000 : [12, 14].includes(type) ? 100 : 10000;
-    return Math.trunc(value / scale) % 1000;
+    return Math.trunc(Math.abs(value) / scale) % 1000;
   };
   const known = new Set();
   const pieces = new Set();
@@ -1049,6 +1077,10 @@ function validateMechanicLevel(raw) {
     known.add(id);
   }
 
+  // Extra cells reserved by a multi-cell Lock. Unity (DataLevelIO) requires
+  // each to be Empty, and two Locks may not share one.
+  const lockCells = new Map();
+
   for (let y = 0; y < map.length; y++) {
     for (let x = 0; x < width; x++) {
       const v = map[y].Values[x];
@@ -1064,6 +1096,38 @@ function validateMechanicLevel(raw) {
         entries.set(id, { x, y, type, direction: digit(v, 100) });
         continue;
       }
+      if (type === 10) {
+        usePieceId(id, label);
+        const keyId = digit(v, 100);
+        if (keyId === 0) errors.push(`${label}: Lock cần KeyId > 0.`);
+        else locks.add(keyId);
+        // Height then Width, one digit each; 0 reads as 1 (DataLevelConvert).
+        let other = Math.trunc(v / 10000000);
+        const width0 = other % 10; other = Math.trunc(other / 10);
+        const height0 = other % 10;
+        const lockW = width0 === 0 ? 1 : width0;
+        const lockH = height0 === 0 ? 1 : height0;
+        if (lockW > 1 && lockH > 1) errors.push(`${label}: Lock chỉ kéo một chiều ngang hoặc dọc (${lockW}×${lockH}).`);
+        if (x + lockW > width || y + lockH > map.length) {
+          errors.push(`${label}: Lock (${lockW}×${lockH}) tràn ra ngoài bàn.`);
+        } else {
+          for (let dy = 0; dy < lockH; dy++) {
+            for (let dx = 0; dx < lockW; dx++) {
+              if (dx === 0 && dy === 0) continue;
+              const cx = x + dx, cy = y + dy;
+              const cell = map[cy].Values[cx];
+              if (cell !== 0) {
+                errors.push(`${label}: ô phụ (${cx}, ${cy}) của Lock phải để trống (đang là ${cell}).`);
+                continue;
+              }
+              const owner = lockCells.get(`${cx},${cy}`);
+              if (owner != null) errors.push(`${label}: ô phụ (${cx}, ${cy}) đã thuộc Lock #${owner}.`);
+              else lockCells.set(`${cx},${cy}`, id);
+            }
+          }
+        }
+        continue;
+      }
       if (!isPiece(type) && !wrappers.has(type) && ![9, 11, 13, 14].includes(type)) {
         errors.push(`${label}: mechanic ${type} không hợp lệ trong DataMapTanks.`);
         continue;
@@ -1072,16 +1136,16 @@ function validateMechanicLevel(raw) {
       if (isPiece(type)) pieces.add(id);
       if (wrappers.has(type)) {
         if (!isPiece(digit(v, 10000))) errors.push(`${label}: vật bên trong phải là ếch hoặc thức ăn.`);
-        if (digit(v, 1000000) === 0) errors.push(`${label}: số lượt, số lớp hoặc KeyId phải lớn hơn 0.`);
+        if (digit(v, 1000000) === 0) errors.push(`${label}: số lượt hoặc số lớp phải lớn hơn 0.`);
       }
       if (type === 9 || type === 11) keys.add(digit(v, type === 9 ? 100 : 10000));
-      if (type === 10) locks.add(digit(v, 1000000));
       if (type === 13) bombWalls.add(id);
       if (isPiece(type) || wrappers.has(type) || type === 11) content = true;
     }
   }
+  // Unity counts only pieces as content: a Lock / Key on the board is not.
 
-  function queue(record, label) {
+  function queue(record, label, markContent = true) {
     if (record.ListObjects != null && !Array.isArray(record.ListObjects)) {
       errors.push(`${label}: ListObjects phải là danh sách.`);
       return [];
@@ -1091,11 +1155,24 @@ function validateMechanicLevel(raw) {
     for (const [i, item] of items.entries()) {
       const value = item.Id;
       const type = digit(value, 1);
-      if (!Number.isSafeInteger(value) || value <= 0 || !(isPiece(type) || wrappers.has(type) || type === 11)) {
-        errors.push(`${label}: vật chờ ${i + 1} phải là ếch hoặc thức ăn.`);
+      const where = `${label}, vật chờ ${i + 1}`;
+      // Unity CheckQueued accepts a standalone Lock inside a container, with a
+      // KeyId > 0 and one axis only.
+      if (Number.isSafeInteger(value) && value > 0 && type === 10) {
+        if (digit(value, 100) === 0) errors.push(`${where}: Lock cần KeyId > 0.`);
+        else locks.add(digit(value, 100));
+        const size = Math.trunc(value / 10000000);
+        const w = size % 10, h = Math.trunc(size / 10) % 10;
+        if (w > 1 && h > 1) errors.push(`${where}: Lock chỉ kéo một chiều (${w}×${h}).`);
+        usePieceId(idOf(value, type), where);
         continue;
       }
-      usePieceId(idOf(value, type), `${label}, vật chờ ${i + 1}`);
+      if (!Number.isSafeInteger(value) || value <= 0 || !(isPiece(type) || wrappers.has(type) || type === 11)) {
+        errors.push(`${where}: phải là ếch hoặc thức ăn.`);
+        continue;
+      }
+      usePieceId(idOf(value, type), where);
+      if (markContent) content = true;
     }
     return items;
   }
@@ -1137,7 +1214,7 @@ function validateMechanicLevel(raw) {
   for (const elevator of arrays.DataObjectElevators) {
     const label = `Thang máy #${elevator.ID}`;
     const area = region(elevator, label);
-    for (const item of queue(elevator, label)) {
+    for (const item of queue(elevator, label, false)) {
       if (area && !intBetween(item.Column, 0, area.w - 1)) {
         errors.push(`${label}: Column của quân chờ nằm ngoài sàn.`);
       }
@@ -1323,6 +1400,31 @@ const P = {
     return { color, inner, param, id: Math.trunc(Math.trunc(other / 100) % 1000) };
   },
 
+  // Lock (GetDataLock): {Height:D1}{Width:D1}{ID:D3}{KeyId:D2}{Type:D2}. Width /
+  // Height run 1..9, only one of them may exceed 1, and a 0 reads back as 1.
+  // There is no inner piece: a Lock is a standalone path blocker. Its KeyId is
+  // the colour the editor pairs it by.
+  packLock(keyId, width, height, id) {
+    const w = Math.min(9, Math.max(1, Math.trunc(width) || 1));
+    const h = Math.min(9, Math.max(1, Math.trunc(height) || 1));
+    const v = (h * 10 + w) * 1000 + (Math.trunc(id) % 1000);
+    return (v * 100 + (Math.trunc(keyId) % 100)) * 100 + TYPE.Lock;
+  },
+  unpackLock(v) {
+    const zero = (n) => (n === 0 ? 1 : n);
+    let other = Math.trunc(v / 100);
+    const keyId = Math.trunc(other % 100);
+    other = Math.trunc(other / 100);
+    const id = Math.trunc(other % 1000);
+    other = Math.trunc(other / 1000);
+    return { keyId, id, width: zero(Math.trunc(other % 10)), height: zero(Math.trunc(Math.trunc(other / 10) % 10)) };
+  },
+  /** Footprint of a Lock anchor: {w, h}, rejected when it runs in both axes. */
+  lockSize(v) {
+    const u = P.unpackLock(v);
+    return (u.width > 1 && u.height > 1) ? null : { w: u.width, h: u.height };
+  },
+
   packKey(keyId, id) { return ((Math.trunc(id) % 1000) * 100 + (Math.trunc(keyId) % 100)) * 100 + TYPE.Key; },
   unpackKey(v) {
     const other = Math.trunc(v / 100);
@@ -1358,7 +1460,8 @@ const P = {
     if (m >= 1 && m <= 4) return P.unpackObject(v).id;
     switch (m) {
       case TYPE.Pipe: case TYPE.GlassPipe: return P.unpackPipe(v).id;
-      case TYPE.Ice: case TYPE.Barrel: case TYPE.Lock: return P.unpackWrapped(v).id;
+      case TYPE.Ice: case TYPE.Barrel: return P.unpackWrapped(v).id;
+      case TYPE.Lock: return P.unpackLock(v).id;
       case TYPE.Key: return P.unpackKey(v).id;
       case TYPE.KeyNormal: return P.unpackKeyNormal(v).id;
       case TYPE.ExpandBox: case TYPE.Rocket: return Math.trunc(Math.trunc(v / 100) % 1000);
@@ -1371,7 +1474,7 @@ const P = {
   color(v) {
     const m = P.mechanic(v);
     if (m >= 1 && m <= 4) return P.unpackObject(v).color;
-    if (m === TYPE.Ice || m === TYPE.Barrel || m === TYPE.Lock) return P.unpackWrapped(v).color;
+    if (m === TYPE.Ice || m === TYPE.Barrel) return P.unpackWrapped(v).color;
     if (m === TYPE.KeyNormal) return P.unpackKeyNormal(v).color;
     return -1;
   },
@@ -1380,9 +1483,11 @@ const P = {
   withColor(v, color) {
     const m = P.mechanic(v);
     if (m >= 1 && m <= 4) { const u = P.unpackObject(v); return P.packObject(u.type, color, u.id); }
-    if (m === TYPE.Ice || m === TYPE.Barrel || m === TYPE.Lock) {
+    if (m === TYPE.Ice || m === TYPE.Barrel) {
       const u = P.unpackWrapped(v); return P.packWrapped(m, u.inner, color, u.param, u.id);
     }
+    // A Lock has no colour of its own: "colour k" on its axis means KeyId k.
+    if (m === TYPE.Lock) { const u = P.unpackLock(v); return P.packLock(color, u.width, u.height, u.id); }
     if (m === TYPE.KeyNormal) { const u = P.unpackKeyNormal(v); return P.packKeyNormal(u.keyId, color, u.id); }
     return v;
   },
@@ -1393,7 +1498,8 @@ const P = {
     if (m >= 1 && m <= 4) { const u = P.unpackObject(v); return P.packObject(u.type, u.color, id); }
     switch (m) {
       case TYPE.Pipe: case TYPE.GlassPipe: { const u = P.unpackPipe(v); return P.packPipe(id, u.dir, u.glass); }
-      case TYPE.Ice: case TYPE.Barrel: case TYPE.Lock: { const u = P.unpackWrapped(v); return P.packWrapped(m, u.inner, u.color, u.param, id); }
+      case TYPE.Ice: case TYPE.Barrel: { const u = P.unpackWrapped(v); return P.packWrapped(m, u.inner, u.color, u.param, id); }
+      case TYPE.Lock: { const u = P.unpackLock(v); return P.packLock(u.keyId, u.width, u.height, id); }
       case TYPE.Key: { const u = P.unpackKey(v); return P.packKey(u.keyId, id); }
       case TYPE.KeyNormal: { const u = P.unpackKeyNormal(v); return P.packKeyNormal(u.keyId, u.color, id); }
       case TYPE.ExpandBox: case TYPE.Rocket: return P.packSimple(m, id);
@@ -1403,7 +1509,8 @@ const P = {
   },
 
   isPipe(m) { return m === TYPE.Pipe || m === TYPE.GlassPipe; },
-  isWrapper(m) { return m === TYPE.Ice || m === TYPE.Barrel || m === TYPE.Lock; },
+  // A wrapper carries a piece inside. Lock is NOT one: it blocks path cells.
+  isWrapper(m) { return m === TYPE.Ice || m === TYPE.Barrel; },
 };
 
 function fmtValue(v) {
@@ -1568,8 +1675,12 @@ const MECH_TOOLS = [
   { key: 'glassPipe', label: 'GlassPipe', icon: ICONS.glassPipe, color: false, kind: 'pipe', glass: true },
   { key: 'ice', label: 'Ice', icon: ICONS.ice, color: true, kind: 'wrapper', type: TYPE.Ice },
   { key: 'barrel', label: 'Barrel', icon: ICONS.barrel, color: true, kind: 'wrapper', type: TYPE.Barrel },
-  { key: 'lock', label: 'Lock', icon: ICONS.locked, color: true, kind: 'wrapper', type: TYPE.Lock },
-  { key: 'key', label: 'Key', icon: ICONS.key, color: false, kind: 'key' },
+  // A standalone path blocker: no piece inside, painted with the palette colour
+  // which doubles as its KeyId. Size (1x1, Nx1, 1xN) is chosen before stamping.
+  { key: 'lock', label: 'Lock', icon: ICONS.locked, color: true, kind: 'lock', type: TYPE.Lock },
+  // A Key pairs with a Lock by KeyId, which is the palette colour it is
+  // stamped with (same swatch as Lock); its tint on the board follows the same.
+  { key: 'key', label: 'Key', icon: ICONS.key, color: true, kind: 'key' },
   { key: 'keyNormal', label: 'KeyFrog', icon: ICONS.keyNormal, color: true, kind: 'keyNormal' },
   { key: 'expandBox', label: 'ExpandBox', icon: ICONS.expandBox, color: false, kind: 'expandBox' },
   { key: 'rocket', label: 'Rocket', icon: ICONS.rocket, color: false, kind: 'simple', type: TYPE.Rocket },
@@ -1671,7 +1782,7 @@ function artKeyFor(v, ico) {
     // Nothing is registered for the hidden types: they draw from the icon set.
     return m === TYPE.FrogHidden || m === TYPE.FoodHidden ? null : TYPE_NAME[m];
   }
-  if (m === TYPE.Ice || m === TYPE.Lock || m === TYPE.KeyNormal) return null;
+  if (m === TYPE.Ice || m === TYPE.KeyNormal) return null;
   if (m === TYPE.Lock) return 'lock';
   if (m === TYPE.Key) return 'key';
   if (m === TYPE.KeyNormal) return 'keyNormal';
@@ -1744,18 +1855,23 @@ function iconFor(v) {
     const u = P.unpackPipe(v);
     return { src: u.glass ? ICONS.glassPipe : ICONS.pipe, dir: u.dir };
   }
-  if (m === TYPE.Ice || m === TYPE.Barrel || m === TYPE.Lock) {
+  if (m === TYPE.Ice || m === TYPE.Barrel) {
     const u = P.unpackWrapped(v);
     // The piece inside follows the same resolver as every other view, so
-    // "Hiện quân ẩn" reveals Ice / Barrel / Lock contents too.
+    // "Hiện quân ẩn" reveals Ice / Barrel contents too.
     const inner = pieceArtFor(innerPiece(v));
     if (m === TYPE.Barrel) {
       // Layers 2+ are a different object, not a decorated one: banded crate.
       return { src: inner, wrap: mechanicArt('barrel') || boardCrate,
         param: Math.max(1, u.param), layered: u.param > 1 };
     }
-    const wrap = m === TYPE.Ice ? mechanicArt('ice') || ICONS.ice : mechanicArt('lock') || ICONS.locked;
-    return { src: inner, wrap, param: u.param, keyId: m === TYPE.Lock ? u.param : undefined };
+    const wrap = mechanicArt('ice') || ICONS.ice;
+    return { src: inner, wrap, param: u.param };
+  }
+  if (m === TYPE.Lock) {
+    // Standalone: the lock sprite alone, centred, no piece underneath.
+    const u = P.unpackLock(v);
+    return { src: mechanicArt('lock') || ICONS.locked, keyId: u.keyId, lockW: u.width, lockH: u.height };
   }
   if (m === TYPE.Key) return { src: ICONS.key, keyId: P.unpackKey(v).keyId };
   if (m === TYPE.KeyNormal) {
@@ -1914,6 +2030,7 @@ function resizeConflicts(doc, rows, cols) {
     }
   }
   for (const key of solid.keys()) reasons.push(`${key} sits outside ${cols} × ${rows}.`);
+  for (const reason of locksOutside(doc, rows, cols)) reasons.push(`${reason} (board would be ${cols} × ${rows}).`);
   const labels = { elevator: 'Elevator', curtain: 'Curtain', bigbox: 'BigBox' };
   for (const [region, key] of Object.entries(REGION_KEYS)) {
     for (const obj of doc.raw[key] || []) {
@@ -2100,16 +2217,17 @@ function valueForTool(tool, color, id, raw, opts = {}) {
     case 'object': return P.packObject(tool.type, color, id);
     case 'plain': return tool.type;
     case 'pipe': return P.packPipe(id, opts.dir ?? DIR.Up, tool.glass);
-    // A wrapper's `param` slot carries different meaning per mechanic: the layer
-    // count for Ice/Barrel, but the KeyId for Lock. `opts.keyId` therefore wins
-    // for Lock, so a chosen KeyId reaches the cell instead of defaulting to 1.
-    case 'wrapper': {
-      const param = tool.type === TYPE.Lock
-        ? (opts.keyId ?? opts.param ?? 1)
-        : (opts.param ?? 1);
-      return P.packWrapped(tool.type, opts.inner ?? TYPE.Frog, color, param, id);
+    // A wrapper's `param` slot is the layer count for Ice / Barrel.
+    case 'wrapper': return P.packWrapped(tool.type, opts.inner ?? TYPE.Frog, color, opts.param ?? 1, id);
+    // `color` is the palette swatch, which for a Lock is its KeyId; the size is
+    // chosen on the palette before stamping (1x1, Nx1 or 1xN).
+    case 'lock': return P.packLock(color, opts.width ?? 1, opts.height ?? 1, id);
+    // KeyId falls back to the palette colour; 0 is refused (Unity needs > 0).
+    case 'key': {
+      const keyId = Number(opts.keyId ?? color);
+      if (!(keyId > 0)) throw new Error('KeyId must be 1..99: Unity refuses a KeyId of 0.');
+      return P.packKey(keyId, id);
     }
-    case 'key': return P.packKey(opts.keyId ?? 1, id);
     case 'keyNormal': return P.packKeyNormal(opts.keyId ?? 1, color, id);
     case 'expandBox': return P.packSimple(TYPE.ExpandBox, id);
     case 'simple': return P.packSimple(tool.type, id);
@@ -2529,6 +2647,10 @@ function cleanupForDeletedValue(raw, v) {
 function eraseCell(doc, c, r) {
   const v = getCell(doc, c, r);
   if (v === TYPE.Empty && P.mechanic(v) === TYPE.Empty) return false;
+  // A Lock's extra cells hold no data: clearing one does nothing. (Called from
+  // delete paths rather than the guard on purpose — a Lock can be laid over a
+  // piece opened from a file, and deleting it must still work.)
+  if (isLockChild(doc, c, r)) return false;
   // Groups follow the cell: drop the reference so no dead ID is left behind.
   if (!P.isPipe(P.mechanic(v)) && P.mechanic(v) !== TYPE.ExpandBox) pruneGroupsForId(doc, P.id(v));
   setCell(doc, c, r, TYPE.Empty);
@@ -2537,16 +2659,133 @@ function eraseCell(doc, c, r) {
   return true;
 }
 
+/**
+ * Every cell a Lock touches, anchor first: `{ c, r, anchor }`. Unity stores a
+ * Lock as one value on its anchor and requires each extra cell to stay Empty,
+ * so those cells are never written — they only reserve space on the board.
+ * Returns null for a footprint that leaves the board.
+ */
+function lockFootprint(doc, c, r, w, h) {
+  const { rows, cols } = gridSize(doc.grid);
+  if (c < 0 || r < 0 || c + w > cols || r + h > rows) return null;
+  const cells = [];
+  for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) cells.push({ c: c + dx, r: r + dy, anchor: dx === 0 && dy === 0 });
+  return cells;
+}
+
+/** The Lock anchor whose footprint covers (c, r), or null. */
+function lockAnchorAt(doc, c, r) {
+  const { rows, cols } = gridSize(doc.grid);
+  for (let rr = Math.max(0, r - 8); rr <= Math.min(rows - 1, r); rr++) {
+    for (let cc = Math.max(0, c - 8); cc <= Math.min(cols - 1, c); cc++) {
+      const v = getCell(doc, cc, rr);
+      if (P.mechanic(v) !== TYPE.Lock) continue;
+      const size = P.lockSize(v);
+      if (!size) continue;
+      if (c >= cc && c < cc + size.w && r >= rr && r < rr + size.h) return { c: cc, r: rr, value: v };
+    }
+  }
+  return null;
+}
+
+/** A Lock covers (c, r) without being the anchor there. */
+function isLockChild(doc, c, r) {
+  const anchor = lockAnchorAt(doc, c, r);
+  return Boolean(anchor && (anchor.c !== c || anchor.r !== r));
+}
+
+/**
+ * Explains what blocks a Lock footprint at (c, r), or '' when it is free.
+ * `source` ({c, r}) is the anchor of the Lock being moved or resized: only that
+ * Lock's own cells are ignored, so it may slide over its own reserved cells and
+ * grow even when it currently overlaps one. Every other Lock — including ID 0 —
+ * still blocks, and only a Lock anchor may sit inside the footprint.
+ */
+function lockFootprintBlocker(doc, c, r, w, h, source = null) {
+  const cells = lockFootprint(doc, c, r, w, h);
+  if (!cells) return 'Lock footprint exceeds the board.';
+  const isSource = (point) => source && point.c === source.c && point.r === source.r;
+  for (const cell of cells) {
+    if (getCell(doc, cell.c, cell.r) !== TYPE.Empty && !isSource(cell)) return 'Ô của Lock phải để trống.';
+    const anchor = lockAnchorAt(doc, cell.c, cell.r);
+    if (anchor && !isSource(anchor)) return 'Ô này đã thuộc một Lock khác.';
+  }
+  return '';
+}
+
+/** True when a move / resize of the Lock at `from` to (c, r) is safe. */
+function lockFit(doc, from, c, r, w, h) {
+  return lockFootprintBlocker(doc, c, r, w, h, from);
+}
+
+/**
+ * Moves a Lock (keeping its KeyId, size and ID) to a new anchor, clearing the
+ * old one. Extra cells hold no data, so only the anchors are written.
+ */
+function relocateLock(doc, from, to) {
+  const v = getCell(doc, from.c, from.r);
+  if (P.mechanic(v) !== TYPE.Lock) throw new Error(`(${from.c},${from.r}) does not hold a Lock.`);
+  if (from.c === to.c && from.r === to.r) return false;
+  const size = P.unpackLock(v);
+  const blocker = lockFit(doc, from, to.c, to.r, size.width, size.height);
+  if (blocker) throw new Error(blocker);
+  setCell(doc, from.c, from.r, TYPE.Empty);
+  setCell(doc, to.c, to.r, v);
+  syncRawGrid(doc);
+  return true;
+}
+
+/** Stamps a standalone Lock (and its reserved footprint) at (c, r). */
+function placeLock(doc, c, r, color, options = {}) {
+  const w = Math.min(9, Math.max(1, Math.trunc(options.width ?? state.lockWidth) || 1));
+  const h = Math.min(9, Math.max(1, Math.trunc(options.height ?? state.lockHeight) || 1));
+  if (w > 1 && h > 1) throw new Error('A Lock stretches along one axis only (Nx1 or 1xN).');
+  // Unity requires KeyId > 0; the palette colour is the KeyId.
+  if (!(Number(color) > 0)) throw new Error('KeyId must be 1..99: Unity refuses a KeyId of 0.');
+  const blocker = lockFit(doc, null, c, r, w, h);
+  if (blocker) throw new Error(blocker);
+  const id = nextPieceId(doc);
+  setCell(doc, c, r, P.packLock(color, w, h, id));
+  syncRawGrid(doc);
+  return { tool: 'lock', c, r, id };
+}
+
+/** True when the board row or column count an existing Lock still needs would be cut away. */
+function locksOutside(doc, rows, cols) {
+  const out = [];
+  for (let r = 0; r < doc.grid.length; r++) {
+    for (let c = 0; c < doc.grid[r].length; c++) {
+      const v = doc.grid[r][c];
+      if (P.mechanic(v) !== TYPE.Lock) continue;
+      const size = P.lockSize(v);
+      if (!size) continue;
+      if (c + size.w > cols || r + size.h > rows) out.push(`Lock #${P.id(v)} (${c},${r}, ${size.w}x${size.h}) needs more cells.`);
+    }
+  }
+  return out;
+}
+
 /** Places a tool at a cell, allocating IDs and companion entries as needed. */
 function placeTool(doc, tool, c, r, color, options = {}) {
+  // A Lock is standalone and reserves its whole footprint: it never converts
+  // an existing piece, and a footprint holding anything is refused outright.
+  if (tool.kind === 'lock') {
+    return placeLock(doc, c, r, color, options);
+  }
   const prev = getCell(doc, c, r);
+  if (tool.kind === 'key' && prev !== TYPE.Empty) throw new Error('Ô đặt Key phải để trống.');
+  // A Lock's extra cells are Empty in the data but reserved: never paint there.
+  if (isLockChild(doc, c, r)) throw new Error(`(${c},${r}) is part of a Lock — edit the Lock at its anchor instead.`);
+  // A Lock anchored here (Key on a Lock, Key on food, …) is a standalone
+  // blocker: nothing may be stamped onto it, a Key goes on an empty cell.
+  if (P.mechanic(prev) === TYPE.Lock) throw new Error(`(${c},${r}) holds Lock #${P.id(prev)} — erase it first.`);
   // Never overwrite values the editor cannot rebuild (walls, markers, other mechanics).
   if (tool.kind !== 'plain' && isSolidCell(prev) && tool.type !== P.mechanic(prev)) {
     throw new Error(`(${c},${r}) holds ${P.mechanic(prev) === TYPE.Wall ? 'a wall' : `a level marker (${prev})`} — erase it first if that is intended`);
   }
   if (P.mechanic(prev) === tool.type && tool.type > TYPE.FoodHidden) return;
-  // Dropping a wrapper onto a piece must not repaint it: an Ice / Barrel / Lock
-  // keeps whatever piece the cell already held (its type, colour and piece ID),
+  // Dropping a wrapper onto a piece must not repaint it: Ice / Barrel keeps
+  // whatever piece the cell already held (its type, colour and piece ID),
   // and a plain piece or another wrapper contributes its original inner piece.
   // The wrapper itself takes its own defaults or the explicit options.
   const covered = P.mechanic(prev);
@@ -2626,6 +2865,13 @@ function duplicateCellAt(doc, from, to) {
   const sourceRecord = P.isPipe(type)
     ? doc.raw.DataObjectPipes?.find(row => row.ID === P.id(v))
     : type === TYPE.ExpandBox ? doc.raw.DataObjectExpandBoxes?.find(row => row.ID === P.id(v)) : null;
+  if (isLockChild(doc, to.c, to.r)) throw new Error(`(${to.c},${to.r}) is part of a Lock — cannot duplicate onto it`);
+  // The copy is a different Lock: it may not touch the source's own footprint.
+  const size = type === TYPE.Lock ? P.lockSize(v) : null;
+  if (size) {
+    const blocker = lockFootprintBlocker(doc, to.c, to.r, size.w, size.h);
+    if (blocker) throw new Error(blocker);
+  }
   const prev = getCell(doc, to.c, to.r);
   if (isSolidCell(prev)) throw new Error(`(${to.c},${to.r}) holds ${P.mechanic(prev) === TYPE.Wall ? 'a wall' : 'a level marker'} — cannot duplicate onto it`);
   if (prev !== TYPE.Empty) {
@@ -2634,7 +2880,8 @@ function duplicateCellAt(doc, from, to) {
     syncRawGrid(doc);
     cleanupForDeletedValue(doc.raw, prev);
   }
-  const copy = cloneCellValue(doc, v);
+  // A Lock copy keeps its width/height; only the ID is new.
+  const copy = type === TYPE.Lock ? P.withId(v, nextPieceId(doc)) : cloneCellValue(doc, v);
   const m = P.mechanic(copy);
   if (P.isPipe(m) || m === TYPE.ExpandBox) {
     const rows = ensureArray(doc.raw, P.isPipe(m) ? 'DataObjectPipes' : 'DataObjectExpandBoxes');
@@ -2665,6 +2912,15 @@ function moveCell(doc, from, to) {
   const b = getCell(doc, to.c, to.r);
   if (P.mechanic(a) === TYPE.Empty) return false;
   if (isSolidCell(b)) throw new Error(`(${to.c},${to.r}) holds ${P.mechanic(b) === TYPE.Wall ? 'a wall' : 'a level marker'} — it cannot be swapped`);
+  // Locks travel with their footprint: refuse a move onto reserved cells or
+  // over another part of the board; the swap partner may only be an empty cell.
+  if (isLockChild(doc, to.c, to.r)) throw new Error(`(${to.c},${to.r}) is part of a Lock — it cannot be swapped`);
+  if (isLockChild(doc, from.c, from.r)) throw new Error(`(${from.c},${from.r}) is part of a Lock — drag the Lock at its anchor instead`);
+  if (P.mechanic(a) === TYPE.Lock) {
+    relocateLock(doc, from, to);
+    return true;
+  }
+  if (P.mechanic(b) === TYPE.Lock) throw new Error(`(${to.c},${to.r}) holds Lock #${P.id(b)} — Locks cannot swap.`);
 
   setCell(doc, to.c, to.r, a);
   setCell(doc, from.c, from.r, b);
@@ -2688,18 +2944,20 @@ function recolorCell(doc, c, r, color) {
   return true;
 }
 
-/** Recolors every board piece whose color matches `from` (and queued items too). */
+/** Recolors every board piece whose color matches `from` (and queued items too).
+ *  A Lock carries a KeyId, not a piece colour: bulk piece recolours leave it. */
 function recolorAll(doc, from, to) {
+  const pieceColor = (v) => (P.mechanic(Number(v)) === TYPE.Lock ? -1 : P.color(Number(v)));
   for (let r = 0; r < doc.grid.length; r++) {
     for (let c = 0; c < doc.grid[r].length; c++) {
       const v = doc.grid[r][c];
-      if (P.color(v) === from) doc.grid[r][c] = P.withColor(v, to);
+      if (pieceColor(v) === from) doc.grid[r][c] = P.withColor(v, to);
     }
   }
   const remapQueued = (list) => {
     for (const item of list || []) {
       const id = Number(item && item.Id);
-      if (P.color(id) === from) item.Id = P.withColor(id, to);
+      if (pieceColor(id) === from) item.Id = P.withColor(id, to);
     }
   };
   for (const p of doc.raw.DataObjectPipes || []) remapQueued(p.ListObjects);
@@ -2744,6 +3002,8 @@ const state = {
   active: 0,
   tool: TOOL_BY_KEY.select,
   color: 3,
+  lockWidth: 1,             // Lock stamp size, chosen on the palette before placing
+  lockHeight: 1,
   selection: null,          // { c, r } | { overlay: kind, id } | null
   drag: null,              // { source: 'palette'|'cell', tool?, from?, value?, img }
   pick: null,              // { group: 'connection'|'bombwall', index } while choosing cells
@@ -2792,6 +3052,7 @@ function renderPalettes() {
       el.title = t.label + (t.color ? ' (uses selected color)' : '')
         + (t.kind === 'region' ? ' — place on board, edit size/contents in the inspector' : '')
         + (t.key === 'connect' ? ' — click two frog/food cells to link them as one pair' : '')
+        + (t.kind === 'lock' ? ' — standalone path blocker, no piece inside; the swatch is its KeyId, size chosen below' : '')
         + (t.kind === 'group' && t.key !== 'connect' ? ' — click cells on the board to build a new group' : '');
       const icon = mechanicArt(t.key) || (t.type === TYPE.Frog || t.type === TYPE.Food ? pieceImage(t.type, state.color) : t.icon);
       el.innerHTML = `<img src="${icon}" alt="" draggable="false" /><span>${t.label}</span>`;
@@ -2827,12 +3088,45 @@ function renderPalettes() {
       state.color = col.id;
       renderPalettes();
       renderInspector();
+      // A Lock is keyed by colour: a new swatch is a new KeyId on the board.
+      if (state.tool.key === 'lock' || state.tool.key === 'key') renderBoard();
     });
     sw.appendChild(b);
   }
   const c = COLORS[state.color];
   document.getElementById('curSwatch').style.background = c.hex;
   document.getElementById('curColorName').textContent = `${c.name} (${c.id})`;
+  renderLockSizes();
+}
+
+/** Size picker for the Lock tool, shown only while Lock is selected. */
+function renderLockSizes() {
+  const group = document.getElementById('lockSizeGroup');
+  const host = document.getElementById('lockSize');
+  if (!group || !host) return;
+  group.hidden = state.tool.key !== 'lock' && state.tool.key !== 'key';
+  if (group.hidden) return;
+  host.innerHTML = '';
+  const shapes = [1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap(n => (n === 1 ? [[1, 1]] : [[n, 1], [1, n]]));
+  for (const [w, h] of shapes) {
+    const b = el('button', state.lockWidth === w && state.lockHeight === h ? 'primary' : '', `${w}×${h}`);
+    b.type = 'button';
+    b.title = `Đặt Lock ${w}×${h} — ô phụ phải trống`;
+    b.addEventListener('click', () => {
+      state.lockWidth = w;
+      state.lockHeight = h;
+      renderLockSizes();
+      renderBoard();
+    });
+    host.appendChild(b);
+  }
+  const hint = document.getElementById('lockSizeHint');
+  if (hint) {
+    const name = COLORS[state.color]?.name;
+    hint.textContent = state.color > 0
+      ? `Lock ${state.lockWidth}×${state.lockHeight} · KeyId ${state.color} (${name})`
+      : `Không đặt được: màu ${state.color} cho KeyId 0. Unity yêu cầu KeyId > 0 — chọn màu có ID khác 0.`;
+  }
 }
 
 /** Any tool click/mode switch drops a half-made Connect pair (no silent commit). */
@@ -2924,22 +3218,31 @@ const REGION_LABEL = { elevator: 'ELEVATOR', curtain: 'CURTAIN', bigbox: 'BIGBOX
 function keyIdOf(v) {
   const m = P.mechanic(v);
   if (m === TYPE.Key) return P.unpackKey(v).keyId;
-  if (m === TYPE.Lock) return P.unpackWrapped(v).param;
+  if (m === TYPE.Lock) return P.unpackLock(v).keyId;
   if (m === TYPE.KeyNormal) return P.unpackKeyNormal(v).keyId;
   return null;
 }
 
+/** The palette swatch a cell was painted with, or -1. A Lock's swatch is its
+ *  KeyId, so one colour ID drives placement, tint and the inspector choice. */
+function swatchOf(v) {
+  if (P.mechanic(v) === TYPE.Lock || P.mechanic(v) === TYPE.Key) return keyIdOf(v);
+  return P.color(v);
+}
+
 /* ── The one inner-piece resolver ─────────────────────────────────
  * A packed value can carry a piece either directly (Frog / Food / FrogHidden /
- * FoodHidden), wrapped inside Ice / Barrel / Lock, or as a KeyFrog (a frog
- * holding a key). The board, the BigBox cells, the elevator floor and every
- * queued-piece list must all read it the same way, so they all call innerPiece.
+ * FoodHidden), wrapped inside Ice / Barrel, or as a KeyFrog (a frog holding a
+ * key). The board, the BigBox cells, the elevator floor and every queued-piece
+ * list must all read it the same way, so they all call innerPiece.
+ * A Lock is standalone: it has no piece, so it never reaches this resolver as
+ * one (isPiece stays false) and is excluded from piece counts and recolours.
  *
  * Returns { type, color, wrap, keyId, isPiece }:
  *   type   the piece to draw (Frog / Food / FrogHidden / FoodHidden)
  *   color  the piece's colour id
  *   wrap   the mechanic covering it, or null
- *   keyId  KeyId when the value carries one (Lock / KeyFrog), else null
+ *   keyId  KeyId when the value carries one (KeyFrog), else null
  *   isPiece whether anything should be drawn at all */
 
 function innerPiece(v) {
@@ -2948,13 +3251,10 @@ function innerPiece(v) {
   if (m === TYPE.Frog || m === TYPE.Food || m === TYPE.FrogHidden || m === TYPE.FoodHidden) {
     return { type: m, color: Math.max(0, P.color(n)), wrap: null, keyId: null, isPiece: true };
   }
-  if (m === TYPE.Ice || m === TYPE.Barrel || m === TYPE.Lock) {
+  if (m === TYPE.Ice || m === TYPE.Barrel) {
     const u = P.unpackWrapped(n);
     const inner = u.inner >= TYPE.Frog && u.inner <= TYPE.FoodHidden ? u.inner : TYPE.Frog;
-    return {
-      type: inner, color: Math.max(0, u.color), wrap: m,
-      keyId: m === TYPE.Lock ? u.param : null, isPiece: true,
-    };
+    return { type: inner, color: Math.max(0, u.color), wrap: m, keyId: null, isPiece: true };
   }
   if (m === TYPE.KeyNormal) {
     // A KeyFrog is a frog that also carries a key.
@@ -3079,6 +3379,18 @@ function renderBoard() {
   }
   renderWaterFlowBar(d);
   const isGrass = (c, r) => r >= 0 && r < rows && c >= 0 && c < cols && mech[r][c] === TYPE.Wall;
+  // Where each Lock's reserved footprint sits, so its cell can stretch over it.
+  const lockCover = new Map();
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const size = mech[r][c] === TYPE.Lock ? P.lockSize(d.grid[r][c]) : null;
+      if (!size) continue;
+      for (let dy = 0; dy < size.h; dy++) for (let dx = 0; dx < size.w; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        if (c + dx < cols && r + dy < rows) lockCover.set(`${c + dx},${r + dy}`, { w: size.w, h: size.h, keyId: keyIdOf(d.grid[r][c]) });
+      }
+    }
+  }
 
   for (let r = 0; r < drawRows; r++) {
     for (let c = 0; c < drawCols; c++) {
@@ -3086,18 +3398,22 @@ function renderBoard() {
       const v = c < d.grid[r].length ? d.grid[r][c] : TYPE.Empty;
       const m = mech[r][c];
       const ov = overlayAt(d, c, r);
+      const covered = lockCover.get(`${c},${r}`);
       const cell = document.createElement('div');
-      cell.className = 'cell';
-      cell.draggable = m !== TYPE.Empty && !isSolidCell(v) && ov?.kind !== 'bigbox';
+      cell.className = 'cell' + (m === TYPE.Lock || covered ? ' lock-part' : '') + (covered ? ' lock-child' : '');
+      // A Lock's extra cells route selection and delete to its anchor.
+      cell.draggable = !covered && m !== TYPE.Empty && !isSolidCell(v) && ov?.kind !== 'bigbox';
       cell.dataset.c = c;
       cell.dataset.r = r;
       cell.dataset.tag = `${c},${r}`;
       // A cell covered by a region mechanic is Empty in the grid but not empty
       // to the designer: name the region so hovering explains what is drawn.
       const region = ov ? `${REGION_LABEL[ov.kind]} #${Number(ov.obj.ID)}` : null;
-      cell.title = region
-        ? `(${c},${r}) — ${region} (${ov.kind})`
-        : `(${c},${r}) — ${TYPE_NAME[m] ?? 'Unknown'}${m > 0 || m === -1 ? ' · value ' + v : ''}`;
+      cell.title = covered
+        ? `(${c},${r}) — part of a Lock (KeyId ${covered.keyId}, ${covered.w})`
+        : region
+          ? `(${c},${r}) — ${region} (${ov.kind})`
+          : `(${c},${r}) — ${TYPE_NAME[m] ?? 'Unknown'}${m > 0 || m === -1 ? ' · value ' + v : ''}`;
       if (m === TYPE.Wall) cell.classList.add('wall');
       if (m === TYPE.Empty) cell.classList.add('empty');
       if (m === TYPE.Food) {
@@ -3149,6 +3465,16 @@ function renderBoard() {
       const cellKeyId = keyIdOf(v);
       if (state.keyFocus != null && cellKeyId === state.keyFocus) cell.classList.add('key-focus');
 
+      // A Lock stretches over its reserved cells; the one on its anchor draws
+      // the sprite. The extra cells stay empty in the data and are not painted.
+      const lockSize = m === TYPE.Lock ? P.lockSize(v) : null;
+      const lockAt = P.mechanic(v) === TYPE.Lock;
+      if (lockSize && (lockSize.w > 1 || lockSize.h > 1)) {
+        cell.classList.add('lock-span');
+        cell.style.setProperty('--lock-w', String(lockSize.w));
+        cell.style.setProperty('--lock-h', String(lockSize.h));
+      }
+
       // Colour pair focus: light every piece sharing the focused colour.
       // Cells that do not match are left exactly as they are — the board is
       // never dimmed, so the level stays fully readable.
@@ -3162,7 +3488,32 @@ function renderBoard() {
         }
       }
 
-      const ico = iconFor(v);
+      // A Lock has no piece: its own centred sprite, tinted with its KeyId.
+      if (lockAt) {
+        const sprite = mechanicArt('lock') || ICONS.locked;
+        const named = COLORS[keyIdOf(v)]?.hex;
+        const lock = boardBadge(sprite, `Chỉnh Lock (KeyId ${keyIdOf(v)})`, 'mechanic',
+          state.selection?.c === c && state.selection?.r === r && state.selection.part === 'mechanic');
+        lock.classList.add('lock-badge');
+        if (named) {
+          lock.style.background = named + '33';
+          lock.style.boxShadow = `inset 0 0 0 2px ${named}`;
+        }
+        cell.appendChild(lock);
+        const t = document.createElement('div');
+        t.className = 'keytag';
+        t.textContent = 'K' + keyIdOf(v);
+        cell.appendChild(t);
+        if (lockSize && (lockSize.w > 1 || lockSize.h > 1)) {
+          const dims = document.createElement('div');
+          dims.className = 'lock-dims';
+          if (lockSize.w > 1) dims.style.width = `calc(${lockSize.w * 100}% + ${(lockSize.w - 1) * 3}px)`;
+          if (lockSize.h > 1) dims.style.height = `calc(${lockSize.h * 100}% + ${(lockSize.h - 1) * 3}px)`;
+          cell.appendChild(dims);
+        }
+      }
+
+      const ico = lockAt ? null : iconFor(v);
       if (ico && ico.src) {
         const piece = innerPiece(v);
         const hasPiece = piece.isPiece;
@@ -3173,11 +3524,9 @@ function renderBoard() {
           const named = COLORS[piece.color]?.hex || '#94a3b8';
           cell.classList.add('wrapped');
           if (hiddenPiece) cell.classList.add('hidden-piece');
-          cell.style.setProperty('--wrap-ring',
-            piece.wrap === TYPE.Ice ? '#c8ecff' : piece.wrap === TYPE.Lock ? '#a9b6c6' : named);
+          cell.style.setProperty('--wrap-ring', piece.wrap === TYPE.Ice ? '#c8ecff' : named);
           cell.style.setProperty('--wrap-tint', piece.wrap === TYPE.Ice ? '#7fd4ff42'
-            : piece.wrap === TYPE.Lock ? '#0f172a3d'
-              : (named.length === 7 ? named + '2b' : '#d9a05b2b'));
+            : (named.length === 7 ? named + '2b' : '#d9a05b2b'));
         }
         // Hidden pieces already resolve to the "?" face or the real sprite inside
         // iconFor; a Barrel keeps its crate in the corner with the piece centred.
@@ -3216,6 +3565,15 @@ function renderBoard() {
           t.className = 'paramtag' + (ico.layered ? ' layers' : '');
           t.textContent = '×' + ico.param;
           cell.appendChild(t);
+        }
+        // A freestanding Key is tinted by its KeyId, exactly like a Lock.
+        if (m === TYPE.Key) {
+          const named = COLORS[keyIdOf(v)]?.hex;
+          if (named) {
+            cell.classList.add('wrapped');
+            cell.style.setProperty('--wrap-ring', named);
+            cell.style.setProperty('--wrap-tint', named.length === 7 ? named + '2b' : '#d9a05b2b');
+          }
         }
         if (ico.keyId) {
           const t = document.createElement('div');
@@ -3434,7 +3792,7 @@ function foodBalance(d) {
       tally(P.unpackObject(n).color, (m === TYPE.Frog || m === TYPE.FrogHidden), 1);
       return true;
     }
-    if (m === TYPE.Ice || m === TYPE.Barrel || m === TYPE.Lock) {
+    if (m === TYPE.Ice || m === TYPE.Barrel) {
       const u = P.unpackWrapped(n);
       if (u.inner >= TYPE.Frog && u.inner <= TYPE.FoodHidden) {
         tally(u.color, (u.inner === TYPE.Frog || u.inner === TYPE.FrogHidden), 1);
@@ -3442,6 +3800,7 @@ function foodBalance(d) {
       }
       return false;
     }
+    // A Lock holds no piece, so it never counts towards the food balance.
     if (m === TYPE.KeyNormal) {
       tally(P.unpackKeyNormal(n).color, true, 1);
       return true;
@@ -3459,7 +3818,7 @@ function foodBalance(d) {
         const n = Number(item && item.Id);
         if (!Number.isSafeInteger(n) || n <= 0 || !countPiece(n)) continue;
         const m = P.mechanic(n);
-        const piece = (m === TYPE.Ice || m === TYPE.Barrel || m === TYPE.Lock) ? P.unpackWrapped(n).inner : m;
+        const piece = (m === TYPE.Ice || m === TYPE.Barrel) ? P.unpackWrapped(n).inner : m;
         const entry = slot(P.color(n));
         if ((piece === TYPE.Frog || piece === TYPE.FrogHidden)) entry.queuedFrogs += 1; else entry.queuedFoods += 1;
       }
@@ -4163,6 +4522,15 @@ function renderCellCard(d, c, r, part) {
       render();
     }));
   }
+  // A Lock's palette colour IS its KeyId: the same swatch sets the pair, the
+  // tint on the board and this field, so the two can never drift apart.
+  if (m === TYPE.Lock && part !== 'mechanic') {
+    const u = P.unpackLock(v);
+    card.appendChild(selectField('Màu chìa (KeyId)', COLORS.map(color => `${color.name} · ${color.id}`), u.keyId, (keyId) => {
+      apply('Change KeyId', () => recolorCell(d, c, r, keyId));
+      render();
+    }));
+  }
   if (part === 'piece') {
     if (P.isWrapper(m)) card.appendChild(wrappedPieceField(d, c, r, m, P.unpackWrapped(v)));
     else if (m >= TYPE.Frog && m <= TYPE.FoodHidden) {
@@ -4223,8 +4591,8 @@ function renderCellCard(d, c, r, part) {
 
   if (P.isWrapper(m)) {
     const u = P.unpackWrapped(v);
-    card.appendChild(selectField('Wrapper', ['Ice', 'Barrel', 'Lock'], [TYPE.Ice, TYPE.Barrel, TYPE.Lock].indexOf(m), (i) => {
-      const t = [TYPE.Ice, TYPE.Barrel, TYPE.Lock][i];
+    card.appendChild(selectField('Wrapper', ['Ice', 'Barrel'], [TYPE.Ice, TYPE.Barrel].indexOf(m), (i) => {
+      const t = [TYPE.Ice, TYPE.Barrel][i];
       if (t === m) return;
       apply('Wrapper type', () => {
         setCell(d, c, r, P.packWrapped(t, u.inner, u.color, u.param, u.id));
@@ -4233,14 +4601,14 @@ function renderCellCard(d, c, r, part) {
       render();
     }));
     if (part !== 'mechanic') card.appendChild(wrappedPieceField(d, c, r, m, u, m === TYPE.Barrel ? 'Quân bên trong' : 'Inner'));
-    if (m !== TYPE.Barrel) card.appendChild(el('div', 'field', `<label>Param</label><span class="val">${u.param} ${m === TYPE.Ice ? '(ice layers)' : '(KeyId)'}</span>`));
+    if (m !== TYPE.Barrel) card.appendChild(el('div', 'field', `<label>Param</label><span class="val">${u.param} (ice layers)</span>`));
     const wrap = el('div', 'field');
-    wrap.appendChild(el('label', '', m === TYPE.Barrel ? 'Số lớp' : m === TYPE.Lock ? 'KeyId' : 'Param'));
+    wrap.appendChild(el('label', '', m === TYPE.Barrel ? 'Số lớp' : 'Param'));
     const inp = el('input');
     inp.type = 'number'; inp.min = 1; inp.max = 99; inp.value = m === TYPE.Barrel ? Math.max(1, u.param) : u.param;
     inp.addEventListener('change', () => {
       const p = Math.max(1, Math.min(99, Math.trunc(Number(inp.value) || 1)));
-      apply(m === TYPE.Lock ? 'Change KeyId' : 'Change Param', () => {
+      apply('Change Param', () => {
         setCell(d, c, r, P.packWrapped(m, u.inner, u.color, p, u.id));
         syncRawGrid(d);
       });
@@ -4248,8 +4616,9 @@ function renderCellCard(d, c, r, part) {
     });
     wrap.appendChild(inp);
     card.appendChild(wrap);
-    if (m === TYPE.Lock) card.appendChild(el('div', '', '<span class="muted" style="font-size:11px">Locks unlock on a Key / KeyFrog with the same KeyId.</span>'));
   }
+
+  if (m === TYPE.Lock) card.appendChild(lockCard(d, c, r, v));
 
   if (m === TYPE.Rocket) {
     card.appendChild(el('div', '', '<span class="muted" style="font-size:11px">Rocket: fires up to 3 shots along its escape path. Placement ID is the rocket ID.</span>'));
@@ -4304,6 +4673,8 @@ function renderCellCard(d, c, r, part) {
     card.appendChild(wrap);
   }
 
+  // "Remove mechanic" peels a wrapper back to its piece. A Lock has no piece
+  // underneath, so it is deleted instead (the Delete button below).
   if (part === 'mechanic' && (P.isWrapper(m) || m === TYPE.KeyNormal)) {
     const inner = P.isWrapper(m) ? P.unpackWrapped(v).inner : TYPE.Frog;
     const remove = el('button', 'danger', 'Gỡ mechanic');
@@ -4326,16 +4697,17 @@ function renderCellCard(d, c, r, part) {
   actions.appendChild(del);
   const dup = el('button', '', '⧉ Duplicate');
   dup.addEventListener('click', () => {
-    // Find next empty cell to the right/below.
+    // Find the next empty cell to the right/below whose footprint is free too.
     const { rows, cols } = gridSize(d.grid);
+    const size = m === TYPE.Lock ? P.lockSize(v) : null;
     for (let rr = r; rr < rows; rr++) {
       for (let cc = rr === r ? c + 1 : 0; cc < cols; cc++) {
-        if (P.mechanic(getCell(d, cc, rr)) === TYPE.Empty) {
-          apply('Duplicate', () => duplicateCellAt(d, { c, r }, { c: cc, r: rr }));
-          state.selection = { c: cc, r: rr };
-          render();
-          return;
-        }
+        if (P.mechanic(getCell(d, cc, rr)) !== TYPE.Empty) continue;
+        if (size && lockFootprintBlocker(d, cc, rr, size.w, size.h)) continue;
+        apply('Duplicate', () => duplicateCellAt(d, { c, r }, { c: cc, r: rr }));
+        state.selection = { c: cc, r: rr };
+        render();
+        return;
       }
     }
     toast('No empty cell to duplicate into', true);
@@ -4348,6 +4720,77 @@ function renderCellCard(d, c, r, part) {
 }
 
 /* ── Shared small controls ──────────────────────────────────────── */
+
+/**
+ * Extra fields for a selected Lock: its KeyId (again, as a number for legacy
+ * values past the palette) and the size. Resizing never deletes a piece: the
+ * new footprint must be free, or the change is refused with the reason.
+ */
+function lockCard(d, c, r, v) {
+  const u = P.unpackLock(v);
+  const box = el('div', 'card');
+  box.appendChild(el('div', 'group-label', `Lock #${u.id} · ${u.width}×${u.height}`));
+
+  const keyWrap = el('div', 'field');
+  keyWrap.appendChild(el('label', '', 'KeyId (chìa cùng số)'));
+  const keyInp = el('input');
+  keyInp.type = 'number'; keyInp.min = 1; keyInp.max = 99; keyInp.value = u.keyId;
+  keyInp.title = 'Lock mở bằng chìa / KeyFrog có cùng KeyId';
+  keyInp.addEventListener('change', () => {
+    const k = Math.max(1, Math.min(99, Math.trunc(Number(keyInp.value) || 1)));
+    apply('Change KeyId', () => { setCell(d, c, r, P.packLock(k, u.width, u.height, u.id)); syncRawGrid(d); });
+    render();
+  });
+  keyWrap.appendChild(keyInp);
+  box.appendChild(keyWrap);
+
+  const sizeWrap = el('div', 'field');
+  sizeWrap.appendChild(el('label', '', 'Kích thước (ngang × dọc)'));
+  for (const [axis, now] of [['w', u.width], ['h', u.height]]) {
+    const sel = el('select');
+    for (let n = 1; n <= 9; n++) {
+      const opt = el('option', '', `${n}${axis === 'w' ? '×1' : '×' }`);
+      opt.value = String(n);
+      opt.textContent = axis === 'w' ? `${n} x ${u.height}` : `${u.width} x ${n}`;
+      if (n === now) opt.selected = true;
+      sel.appendChild(opt);
+    }
+    sel.addEventListener('change', () => {
+      const n = Math.trunc(Number(sel.value)) || 1;
+      const w = axis === 'w' ? n : u.width;
+      const h = axis === 'h' ? n : u.height;
+      if (w > 1 && h > 1) { toast('A Lock stretches along one axis only (Nx1 or 1xN).', true); render(); return; }
+      const blocker = lockFit(d, { c, r }, c, r, w, h);
+      if (blocker) { toast(blocker, true); render(); return; }
+      apply(`Resize Lock to ${w}x${h}`, () => { setCell(d, c, r, P.packLock(u.keyId, w, h, u.id)); syncRawGrid(d); });
+      render();
+    });
+    sizeWrap.appendChild(sel);
+  }
+  box.appendChild(sizeWrap);
+
+  const move = el('div', 'row-btns');
+  const at = (dc, dr) => {
+    const blocker = lockFit(d, { c, r }, c + dc, r + dr, u.width, u.height);
+    if (blocker) { toast(blocker, true); return; }
+    apply('Move Lock', () => {
+      relocateLock(d, { c, r }, { c: c + dc, r: r + dr });
+      state.selection = { c: c + dc, r: r + dr };
+    });
+    render();
+  };
+  for (const [label, dc, dr, tip] of [['←', -1, 0, 'Dời Lock sang trái'], ['→', 1, 0, 'Dời Lock sang phải'],
+    ['↑', 0, -1, 'Dời Lock lên'], ['↓', 0, 1, 'Dời Lock xuống']]) {
+    const b = el('button', '', label);
+    b.type = 'button';
+    b.title = tip;
+    b.addEventListener('click', () => at(dc, dr));
+    move.appendChild(b);
+  }
+  box.appendChild(move);
+  box.appendChild(el('div', '', '<span class="muted" style="font-size:11px">Lock chắn đường, không chứa quân. Các ô phụ trong vùng phải để trống.</span>'));
+  return box;
+}
 
 /** Every Key / Lock / KeyFrog on the board, grouped by the KeyId they carry. */
 function keyGroups(d) {
@@ -4378,8 +4821,8 @@ function setKeyIdAt(d, c, r, keyId) {
     const u = P.unpackKey(v);
     setCell(d, c, r, P.packKey(keyId, u.id));
   } else if (m === TYPE.Lock) {
-    const u = P.unpackWrapped(v);
-    setCell(d, c, r, P.packWrapped(TYPE.Lock, u.inner, u.color, keyId, u.id));
+    const u = P.unpackLock(v);
+    setCell(d, c, r, P.packLock(keyId, u.width, u.height, u.id));
   } else if (m === TYPE.KeyNormal) {
     const u = P.unpackKeyNormal(v);
     setCell(d, c, r, P.packKeyNormal(keyId, u.color, u.id));
@@ -4501,29 +4944,21 @@ function keyGroupCard(d, c, r, v) {
   });
   btns.appendChild(stampLocks);
 
-  // Also lay down new Locks across the range in one pass: a lock row is a row
-  // of Lock cells sharing one KeyId, so this creates them rather than editing.
-  const fillLocks = el('button', '', '＋ Tạo dãy ổ khóa');
+  // A lock row is one Nx1 Lock, so the range becomes a single barrier instead
+  // of one Lock per cell. Every cell it covers must be Empty; nothing is lost.
+  const fillLocks = el('button', '', '＋ Tạo rào khóa cho khoảng cột');
   fillLocks.type = 'button';
-  fillLocks.title = 'Đặt ổ khóa mới vào mọi ô trống trong khoảng cột, cùng một KeyId';
+  fillLocks.title = 'Đặt một ổ khóa Nx1 trải hết khoảng cột (mọi ô phải trống), cùng một KeyId';
   fillLocks.addEventListener('click', () => {
     const [a, b] = colRange();
     const kid = Math.max(1, Math.min(99, Math.trunc(Number(stampInp.value) || 1)));
-    if (b < a) return;
-    const targets = [];
-    for (let cc = a; cc <= b; cc++) {
-      const cv = cc < d.grid[r].length ? d.grid[r][cc] : TYPE.Empty;
-      if (P.mechanic(cv) === TYPE.Empty) targets.push(cc);
-    }
-    if (!targets.length) { toast('Không còn ô trống trong khoảng đã chọn.', true); return; }
-    apply(`Tạo ${targets.length} ổ khóa ở hàng ${r}`, () => {
-      for (const cc of targets) {
-        placeTool(d, TOOL_BY_KEY.lock, cc, r, state.color, { keyId: kid });
-      }
-      syncRawGrid(d);
-    });
+    const w = b - a + 1;
+    if (w > 9) { toast('Một ổ khóa dài tối đa 9 ô — hãy chia thành nhiều rào.', true); return; }
+    const blocker = lockFootprintBlocker(d, a, r, w, 1);
+    if (blocker) { toast(blocker, true); return; }
+    apply(`Tạo rào khóa ${w}×1 ở hàng ${r}`, () => placeLock(d, a, r, kid, { width: w, height: 1 }));
     state.keyFocus = kid;
-    toast(`Đã tạo ${targets.length} ổ khóa KeyId ${kid} ở hàng ${r}`);
+    toast(`Đã tạo rào khóa KeyId ${kid} ở hàng ${r}, cột ${a}–${b}`);
     render();
   });
   btns.appendChild(fillLocks);
@@ -4548,7 +4983,7 @@ function keyGroupCard(d, c, r, v) {
       let slot = -1;
       for (let cc = 0; cc < cols; cc++) {
         const cv = cc < d.grid[r].length ? d.grid[r][cc] : TYPE.Empty;
-        if (P.mechanic(cv) === TYPE.Empty) { slot = cc; break; }
+        if (P.mechanic(cv) === TYPE.Empty && !isLockChild(d, cc, r)) { slot = cc; break; }
       }
       if (slot < 0) { toast(`Hàng ${r} không còn ô trống cho chìa.`, true); return; }
       apply(`Tạo chìa KeyId ${keyId}`, () => {
@@ -4596,9 +5031,12 @@ function queueEditor(owner, key = 'ListObjects', mode = 'position', box = null) 
   const d = doc();
   const list = Array.isArray(owner[key]) ? owner[key] : [];
   // A WaterFlow lane only carries plain frogs and foods (Unity WaterFlowRules),
-  // so its rows offer just those two; every other queue keeps the full set.
+  // so its rows offer just those two. Other queues also offer Ice / Barrel /
+  // KeyFrog, plus Lock when the queue already holds one: Unity CheckQueued
+  // accepts a standalone Lock there, but nothing new offers it.
   const kinds = mode === 'flow' ? WATER_FLOW_KINDS.slice()
-    : [TYPE.Frog, TYPE.Food, TYPE.FrogHidden, TYPE.FoodHidden, TYPE.Ice, TYPE.Barrel, TYPE.Lock, TYPE.KeyNormal];
+    : [TYPE.Frog, TYPE.Food, TYPE.FrogHidden, TYPE.FoodHidden, TYPE.Ice, TYPE.Barrel, TYPE.KeyNormal,
+      ...(list.some(item => P.mechanic(item?.Id) === TYPE.Lock) ? [TYPE.Lock] : [])];
   const dimensions = mode === 'elevator' ? ['Column', 'Order']
     : mode === 'bigbox' ? ['X', 'Y'] : ['Position'];
   const edit = (label, action) => {
@@ -4608,6 +5046,7 @@ function queueEditor(owner, key = 'ListObjects', mode = 'position', box = null) 
   const packed = (type, value, color, param, inner, id) => {
     const pieceId = id ?? P.id(value);
     if (P.isWrapper(type)) return P.packWrapped(type, inner, color, param, pieceId);
+    if (type === TYPE.Lock) return P.packLock(param, 1, 1, pieceId);
     if (type === TYPE.KeyNormal) return P.packKeyNormal(param, color, pieceId);
     return P.packObject(type, color, pieceId);
   };
@@ -4628,16 +5067,29 @@ function queueEditor(owner, key = 'ListObjects', mode = 'position', box = null) 
       if (!item || typeof item !== 'object') continue;
       const value = Number(item.Id);
       const piece = innerPiece(value);
+      // A queued Lock is standalone (Unity CheckQueued): its own sprite, no
+      // inner piece and no KeyFrog key badge.
+      const queuedLock = P.mechanic(value) === TYPE.Lock ? P.unpackLock(value) : null;
       const chip = el('div', 'qs' + (state.queueFocus === item ? ' active' : ''));
-      chip.title = `${TYPE_NAME[piece.type] ?? '?'} · ${COLORS[piece.color]?.name ?? piece.color}`
-        + (piece.wrap ? ` · trong ${TYPE_NAME[piece.wrap]}` : '')
-        + (piece.keyId != null ? ` · KeyId ${piece.keyId}` : '')
-        + ` · Position ${item.Position ?? '—'} · #${P.id(value)}`;
+      chip.title = queuedLock
+        ? `Lock · KeyId ${queuedLock.keyId} · ${queuedLock.width}×${queuedLock.height} · Position ${item.Position ?? '—'} · #${queuedLock.id}`
+        : `${TYPE_NAME[piece.type] ?? '?'} · ${COLORS[piece.color]?.name ?? piece.color}`
+          + (piece.wrap ? ` · trong ${TYPE_NAME[piece.wrap]}` : '')
+          + (piece.keyId != null ? ` · KeyId ${piece.keyId}` : '')
+          + ` · Position ${item.Position ?? '—'} · #${P.id(value)}`;
       const img = el('img');
-      img.src = piece.isPiece ? pieceArtFor(piece) : ICONS.food;
+      img.src = queuedLock ? (mechanicArt('lock') || ICONS.locked) : piece.isPiece ? pieceArtFor(piece) : ICONS.food;
       img.alt = '';
       img.draggable = false;
       chip.appendChild(img);
+      if (queuedLock) {
+        chip.appendChild(el('span', 'qs-key', 'K' + queuedLock.keyId));
+        chip.appendChild(el('span', 'qs-pos', String(item.Position ?? '—')));
+        chip.appendChild(el('span', 'qs-id', '#' + queuedLock.id));
+        chip.addEventListener('click', () => { state.queueFocus = item; render(); });
+        strip.appendChild(chip);
+        continue;
+      }
       // Badge: the wrapper mechanic, or the key for a KeyFrog (which carries a
       // KeyId but no wrapper of its own).
       const badgeKey = piece.wrap === TYPE.Ice ? 'ice'
@@ -4675,32 +5127,43 @@ function queueEditor(owner, key = 'ListObjects', mode = 'position', box = null) 
     row.addEventListener('toggle', () => { if (row.open) state.queueFocus = item; });
     const value = item.Id;
     const type = P.mechanic(value);
+    const queuedLock = type === TYPE.Lock ? P.unpackLock(value) : null;
     const wrapper = P.isWrapper(type) ? P.unpackWrapped(value) : null;
     const piece = innerPiece(value);
     const inner = wrapper?.inner ?? (type <= TYPE.FoodHidden ? type : TYPE.Frog);
     const color = Math.max(0, P.color(value));
-    const param = wrapper?.param ?? (type === TYPE.KeyNormal ? P.unpackKeyNormal(value).keyId : 1);
+    const param = queuedLock ? queuedLock.keyId
+      : wrapper?.param ?? (type === TYPE.KeyNormal ? P.unpackKeyNormal(value).keyId : 1);
     const summary = el('summary', '');
     // Name the piece inside and the mechanic around it, matching the sprite row.
-    summary.textContent = `${index + 1}. ${TYPE_NAME[piece.type] ?? TYPE_NAME[type] ?? 'Unknown'}`
-      + ` · ${COLORS[piece.color]?.name ?? piece.color}`
-      + (piece.wrap ? ` · trong ${TYPE_NAME[piece.wrap]}` : '')
-      + (piece.keyId != null ? ` · KeyId ${piece.keyId}` : '')
-      + ` · ${dimensions.map(field => item[field]).join(', ')}`;
+    summary.textContent = queuedLock
+      ? `${index + 1}. Lock · KeyId ${queuedLock.keyId} · ${queuedLock.width}×${queuedLock.height}`
+        + ` · ${dimensions.map(field => item[field]).join(', ')}`
+      : `${index + 1}. ${TYPE_NAME[piece.type] ?? TYPE_NAME[type] ?? 'Unknown'}`
+        + ` · ${COLORS[piece.color]?.name ?? piece.color}`
+        + (piece.wrap ? ` · trong ${TYPE_NAME[piece.wrap]}` : '')
+        + (piece.keyId != null ? ` · KeyId ${piece.keyId}` : '')
+        + ` · ${dimensions.map(field => item[field]).join(', ')}`;
     row.appendChild(summary);
-    const updatePiece = (next, nextColor, nextParam, nextInner) =>
-      edit('Edit queued piece', () => { item.Id = packed(next, value, nextColor, nextParam, nextInner); });
-    row.appendChild(selectField('Loại quân', kinds.map(kind => TYPE_NAME[kind]), Math.max(0, kinds.indexOf(type)),
-      i => updatePiece(kinds[i], color, param || 1, inner)));
-    row.appendChild(selectField('Màu quân', COLORS.map(c => c.name), color,
-      i => updatePiece(type, i, param, inner)));
-    if (wrapper) {
-      row.appendChild(selectField('Quân bên trong', kinds.slice(0, 4).map(kind => TYPE_NAME[kind]), inner - 1,
-        i => updatePiece(type, color, param, i + 1)));
-    }
-    if (wrapper || type === TYPE.KeyNormal) {
-      row.appendChild(intField(type === TYPE.Lock || type === TYPE.KeyNormal ? 'KeyId' : 'Lượt / lớp',
-        param, { min: 1, max: 99 }, n => updatePiece(type, color, n, inner)));
+    if (queuedLock) {
+      // Standalone: a KeyId only. There is no inner piece to offer.
+      row.appendChild(intField('KeyId', queuedLock.keyId, { min: 1, max: 99 },
+        n => edit('Edit queued Lock', () => { item.Id = P.packLock(n, queuedLock.width, queuedLock.height, queuedLock.id); })));
+    } else {
+      const updatePiece = (next, nextColor, nextParam, nextInner) =>
+        edit('Edit queued piece', () => { item.Id = packed(next, value, nextColor, nextParam, nextInner); });
+      row.appendChild(selectField('Loại quân', kinds.map(kind => TYPE_NAME[kind]), Math.max(0, kinds.indexOf(type)),
+        i => updatePiece(kinds[i], color, param || 1, inner)));
+      row.appendChild(selectField('Màu quân', COLORS.map(c => c.name), color,
+        i => updatePiece(type, i, param, inner)));
+      if (wrapper) {
+        row.appendChild(selectField('Quân bên trong', kinds.slice(0, 4).map(kind => TYPE_NAME[kind]), inner - 1,
+          i => updatePiece(type, color, param, i + 1)));
+      }
+      if (wrapper || type === TYPE.KeyNormal) {
+        row.appendChild(intField(type === TYPE.KeyNormal ? 'KeyId' : 'Lượt / lớp',
+          param, { min: 1, max: 99 }, n => updatePiece(type, color, n, inner)));
+      }
     }
     dimensions.forEach((field, i) => {
       const max = mode === 'position' || mode === 'flow' ? 2147483647 : i === 0 ? box.ax - 1
@@ -5474,12 +5937,22 @@ function wireBoard() {
     }
     clearPendingConnect();
     state.record = null;
+    // A Lock's extra cells select its anchor, never themselves.
+    const lockAnchor = isLockChild(d, pos.c, pos.r) ? lockAnchorAt(d, pos.c, pos.r) : null;
+    if (lockAnchor) {
+      state.selection = { c: lockAnchor.c, r: lockAnchor.r };
+      render();
+      return;
+    }
     const ov = overlayAt(d, pos.c, pos.r);
     // Click with a region tool = place a region anchored at this cell.
     if (picked && (!e.altKey || picked.dataset.targetPart === 'connection')) {
       const part = picked.dataset.targetPart;
       if (part === 'region' && ov) state.selection = { overlay: ov.kind, id: Number(ov.obj.ID) };
-      else if (part === 'connection') {
+      // A Lock badge opens the Lock card directly: use it to move or size it.
+      else if (part === 'mechanic' && P.mechanic(getCell(d, pos.c, pos.r)) === TYPE.Lock) {
+        state.selection = { ...pos, part };
+      } else if (part === 'connection') {
         const idx = Number(picked.dataset.index);
         clearPendingConnect();
         state.pick = null;
@@ -5533,8 +6006,10 @@ function wireBoard() {
       return;
     }
     clearPendingConnect();
-    apply('Erase cell', () => eraseCell(d, pos.c, pos.r));
-    state.selection = { c: pos.c, r: pos.r };
+    // Right-clicking any cell of a Lock deletes the whole Lock from its anchor.
+    const eraseAt = isLockChild(d, pos.c, pos.r) ? lockAnchorAt(d, pos.c, pos.r) : pos;
+    apply('Erase cell', () => eraseCell(d, eraseAt.c, eraseAt.r));
+    state.selection = { c: eraseAt.c, r: eraseAt.r };
     render();
   });
 
@@ -5545,7 +6020,7 @@ function wireBoard() {
     const d = doc();
     if (!pos || !d) { e.preventDefault(); return; }
     const v = getCell(d, pos.c, pos.r);
-    if (isSolidCell(v) || v === TYPE.Empty || overlayAt(d, pos.c, pos.r)?.kind === 'bigbox') { e.preventDefault(); return; }
+    if (isLockChild(d, pos.c, pos.r) || isSolidCell(v) || v === TYPE.Empty || overlayAt(d, pos.c, pos.r)?.kind === 'bigbox') { e.preventDefault(); return; }
     state.drag = { source: 'cell', from: pos, value: v };
     e.dataTransfer.setData('text/plain', 'hf-cell');
     e.dataTransfer.effectAllowed = 'copyMove';
@@ -5591,8 +6066,20 @@ function wireBoard() {
         apply('Duplicate piece', () => duplicateCellAt(d, drag.from, pos));
         state.selection = { c: pos.c, r: pos.r };
       } else {
-        apply('Move / swap', () => moveCell(d, drag.from, pos));
-        state.selection = { c: pos.c, r: pos.r };
+        // Dropping onto a Lock anchor keeps the Lock and inserts the carried
+        // value only if that value is itself a Lock; else the drop is refused
+        // rather than relocating the Lock to the source cell.
+        const fromV = getCell(d, drag.from.c, drag.from.r);
+        const toV = getCell(d, pos.c, pos.r);
+        if (P.mechanic(toV) === TYPE.Lock && P.mechanic(fromV) !== TYPE.Lock) {
+          toast(`(${pos.c},${pos.r}) holds Lock #${P.id(toV)} — erase it first.`, true);
+        } else if (P.mechanic(fromV) === TYPE.Lock) {
+          apply('Move Lock', () => relocateLock(d, drag.from, pos));
+          state.selection = { c: pos.c, r: pos.r };
+        } else {
+          apply('Move / swap', () => moveCell(d, drag.from, pos));
+          state.selection = { c: pos.c, r: pos.r };
+        }
       }
     }
     render();
@@ -6555,7 +7042,17 @@ function elevatorOverviewCard(obj, active) {
         // inner piece, a KeyFrog shows the frog plus a key, hidden pieces obey
         // the reveal option.
         const piece = innerPiece(value);
-        if (piece.isPiece) {
+        const queuedLock = P.mechanic(value) === TYPE.Lock ? P.unpackLock(value) : null;
+        if (queuedLock) {
+          // Standalone queued Lock: its own sprite and KeyId, nothing inside.
+          const img = el('img');
+          img.src = mechanicArt('lock') || ICONS.locked;
+          img.alt = '';
+          img.draggable = false;
+          cell.appendChild(img);
+          cell.appendChild(el('span', 'ov-stack', 'K' + queuedLock.keyId));
+          cell.title += ` · Lock ${queuedLock.width}×${queuedLock.height} · KeyId ${queuedLock.keyId}`;
+        } else if (piece.isPiece) {
           const img = el('img');
           img.src = pieceArtFor(piece);
           img.alt = '';
@@ -6565,8 +7062,8 @@ function elevatorOverviewCard(obj, active) {
             const badge = el('img', 'ov-wrap');
             badge.src = piece.keyId != null && piece.wrap === null
               ? (mechanicArt('key') || ICONS.key)
-              : (mechanicArt(piece.wrap === TYPE.Ice ? 'ice' : piece.wrap === TYPE.Lock ? 'lock' : 'barrel')
-                || (piece.wrap === TYPE.Ice ? ICONS.ice : piece.wrap === TYPE.Lock ? ICONS.locked : null)
+              : (mechanicArt(piece.wrap === TYPE.Ice ? 'ice' : 'barrel')
+                || (piece.wrap === TYPE.Ice ? ICONS.ice : null)
                 || ICON_BOX);
             badge.alt = '';
             badge.draggable = false;

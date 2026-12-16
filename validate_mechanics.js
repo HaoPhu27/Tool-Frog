@@ -18,11 +18,16 @@ function validateMechanicLevel(raw) {
   }
 
   const digit = (value, position) => Math.trunc(value / position) % 100;
-  const wrappers = new Set([7, 8, 10]);
+  // Ice (7) and Barrel (8) wrap a piece. Lock (10) does NOT: it is a standalone
+  // path blocker, {Height}{Width}{ID:D3}{KeyId:D2}{Type:D2}.
+  const wrappers = new Set([7, 8]);
   const isPiece = type => type >= 1 && type <= 4;
+  // Without abs(), Math.trunc(-2/100) === -0 and ( -0 % 1000 ) === -0, which
+  // prints as "-0" in errors. Walls are skipped, but the guard costs nothing.
   const idOf = (value, type) => {
+    // Lock (10) and KeyFrog (11) carry ID above the {Height}{Width} digits.
     const scale = wrappers.has(type) ? 100000000 : type === 11 ? 1000000 : [12, 14].includes(type) ? 100 : 10000;
-    return Math.trunc(value / scale) % 1000;
+    return Math.trunc(Math.abs(value) / scale) % 1000;
   };
   const known = new Set();
   const pieces = new Set();
@@ -41,6 +46,10 @@ function validateMechanicLevel(raw) {
     known.add(id);
   }
 
+  // Extra cells reserved by a multi-cell Lock. Unity (DataLevelIO) requires
+  // each to be Empty, and two Locks may not share one.
+  const lockCells = new Map();
+
   for (let y = 0; y < map.length; y++) {
     for (let x = 0; x < width; x++) {
       const v = map[y].Values[x];
@@ -56,6 +65,38 @@ function validateMechanicLevel(raw) {
         entries.set(id, { x, y, type, direction: digit(v, 100) });
         continue;
       }
+      if (type === 10) {
+        usePieceId(id, label);
+        const keyId = digit(v, 100);
+        if (keyId === 0) errors.push(`${label}: Lock cần KeyId > 0.`);
+        else locks.add(keyId);
+        // Height then Width, one digit each; 0 reads as 1 (DataLevelConvert).
+        let other = Math.trunc(v / 10000000);
+        const width0 = other % 10; other = Math.trunc(other / 10);
+        const height0 = other % 10;
+        const lockW = width0 === 0 ? 1 : width0;
+        const lockH = height0 === 0 ? 1 : height0;
+        if (lockW > 1 && lockH > 1) errors.push(`${label}: Lock chỉ kéo một chiều ngang hoặc dọc (${lockW}×${lockH}).`);
+        if (x + lockW > width || y + lockH > map.length) {
+          errors.push(`${label}: Lock (${lockW}×${lockH}) tràn ra ngoài bàn.`);
+        } else {
+          for (let dy = 0; dy < lockH; dy++) {
+            for (let dx = 0; dx < lockW; dx++) {
+              if (dx === 0 && dy === 0) continue;
+              const cx = x + dx, cy = y + dy;
+              const cell = map[cy].Values[cx];
+              if (cell !== 0) {
+                errors.push(`${label}: ô phụ (${cx}, ${cy}) của Lock phải để trống (đang là ${cell}).`);
+                continue;
+              }
+              const owner = lockCells.get(`${cx},${cy}`);
+              if (owner != null) errors.push(`${label}: ô phụ (${cx}, ${cy}) đã thuộc Lock #${owner}.`);
+              else lockCells.set(`${cx},${cy}`, id);
+            }
+          }
+        }
+        continue;
+      }
       if (!isPiece(type) && !wrappers.has(type) && ![9, 11, 13, 14].includes(type)) {
         errors.push(`${label}: mechanic ${type} không hợp lệ trong DataMapTanks.`);
         continue;
@@ -64,16 +105,16 @@ function validateMechanicLevel(raw) {
       if (isPiece(type)) pieces.add(id);
       if (wrappers.has(type)) {
         if (!isPiece(digit(v, 10000))) errors.push(`${label}: vật bên trong phải là ếch hoặc thức ăn.`);
-        if (digit(v, 1000000) === 0) errors.push(`${label}: số lượt, số lớp hoặc KeyId phải lớn hơn 0.`);
+        if (digit(v, 1000000) === 0) errors.push(`${label}: số lượt hoặc số lớp phải lớn hơn 0.`);
       }
       if (type === 9 || type === 11) keys.add(digit(v, type === 9 ? 100 : 10000));
-      if (type === 10) locks.add(digit(v, 1000000));
       if (type === 13) bombWalls.add(id);
       if (isPiece(type) || wrappers.has(type) || type === 11) content = true;
     }
   }
+  // Unity counts only pieces as content: a Lock / Key on the board is not.
 
-  function queue(record, label) {
+  function queue(record, label, markContent = true) {
     if (record.ListObjects != null && !Array.isArray(record.ListObjects)) {
       errors.push(`${label}: ListObjects phải là danh sách.`);
       return [];
@@ -83,11 +124,24 @@ function validateMechanicLevel(raw) {
     for (const [i, item] of items.entries()) {
       const value = item.Id;
       const type = digit(value, 1);
-      if (!Number.isSafeInteger(value) || value <= 0 || !(isPiece(type) || wrappers.has(type) || type === 11)) {
-        errors.push(`${label}: vật chờ ${i + 1} phải là ếch hoặc thức ăn.`);
+      const where = `${label}, vật chờ ${i + 1}`;
+      // Unity CheckQueued accepts a standalone Lock inside a container, with a
+      // KeyId > 0 and one axis only.
+      if (Number.isSafeInteger(value) && value > 0 && type === 10) {
+        if (digit(value, 100) === 0) errors.push(`${where}: Lock cần KeyId > 0.`);
+        else locks.add(digit(value, 100));
+        const size = Math.trunc(value / 10000000);
+        const w = size % 10, h = Math.trunc(size / 10) % 10;
+        if (w > 1 && h > 1) errors.push(`${where}: Lock chỉ kéo một chiều (${w}×${h}).`);
+        usePieceId(idOf(value, type), where);
         continue;
       }
-      usePieceId(idOf(value, type), `${label}, vật chờ ${i + 1}`);
+      if (!Number.isSafeInteger(value) || value <= 0 || !(isPiece(type) || wrappers.has(type) || type === 11)) {
+        errors.push(`${where}: phải là ếch hoặc thức ăn.`);
+        continue;
+      }
+      usePieceId(idOf(value, type), where);
+      if (markContent) content = true;
     }
     return items;
   }
@@ -129,7 +183,7 @@ function validateMechanicLevel(raw) {
   for (const elevator of arrays.DataObjectElevators) {
     const label = `Thang máy #${elevator.ID}`;
     const area = region(elevator, label);
-    for (const item of queue(elevator, label)) {
+    for (const item of queue(elevator, label, false)) {
       if (area && !intBetween(item.Column, 0, area.w - 1)) {
         errors.push(`${label}: Column của quân chờ nằm ngoài sàn.`);
       }
