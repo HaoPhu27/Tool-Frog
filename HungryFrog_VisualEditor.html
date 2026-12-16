@@ -4897,9 +4897,9 @@ function lockCard(d, c, r, v) {
   box.appendChild(el('div', 'field',
     `<label>KeyId (chìa cùng số)</label><span class="val">${u.keyId} · ${COLORS[u.keyId]?.name ?? '—'}</span>`));
 
-  // Both axes only offer the shapes the editor authors: N along the picked
-  // axis up to LOCK_MAX, with the other axis pinned to 1. An imported Lock
-  // outside those shapes keeps its packed value until it is resized here.
+  // The editor authors N along one axis (up to LOCK_MAX) with the other axis
+  // pinned to 1. An imported Lock outside those shapes keeps its packed value
+  // until it is resized here; its fix button stays below.
   const supported = P.lockSupported(u.width, u.height);
   const resize = (w, h) => {
     if (w > 1 && h > 1) { toast('A Lock stretches along one axis only (Nx1 or 1xN).', true); render(); return; }
@@ -4908,31 +4908,59 @@ function lockCard(d, c, r, v) {
     apply(`Resize Lock to ${w}x${h}`, () => { setCell(d, c, r, P.packLock(u.keyId, w, h, u.id)); syncRawGrid(d); });
     render();
   };
-  const sizeWrap = el('div', 'field');
-  sizeWrap.appendChild(el('label', '', 'Kích thước (ngang × dọc)'));
-  // Each picker lists only supported shapes: N along its axis, the other axis
-  // pinned to 1 (so a Lock never runs both ways).
-  for (const axis of ['w', 'h']) {
-    const shapes = [];
-    for (let n = 1; n <= LOCK_MAX; n++) {
-      const shape = axis === 'w' ? { width: n, height: 1 } : { width: 1, height: n };
-      if (P.lockSupported(shape.width, shape.height)) shapes.push(shape);
-    }
+  // Two plain number fields, one per axis. A Lock stretches along one axis only,
+  // so typing > 1 on one axis pins the other to 1; typing 1 keeps the other
+  // axis as long as it is already valid, and only falls back to 1x1 when that
+  // other dimension makes the shape invalid for imported legacy data. Each box
+  // is committed on change (Enter or leaving the field) as a single undo step.
+  // A rejected size leaves the whole Inspector un-rebuilt, and the code below
+  // puts each box back to the size it showed before the edit, so neither box
+  // ever displays a size that was refused; only the JSON keeps its old size.
+  const sizeWrap = el('div', '');
+  const sizeInput = (axis, label) => {
+    const wrap = el('div', 'field');
+    wrap.appendChild(el('label', '', label));
+    const inp = el('input');
+    inp.type = 'number';
+    inp.min = '1';
+    inp.max = String(LOCK_MAX);
+    inp.step = '1';
+    inp.inputMode = 'numeric';
+    inp.setAttribute('aria-label', label);
+    // Ngang always reads the width and Dọc the height, so an imported Lock
+    // shows its real dimensions instead of the shapes the editor authors.
     const now = axis === 'w' ? u.width : u.height;
-    const sel = el('select');
-    sel.title = `Chỉ các dạng 1×1, N×1, 1×N với N ≤ ${LOCK_MAX}`;
-    for (const shape of shapes) {
-      const opt = el('option', '', `${shape.width} × ${shape.height}`);
-      opt.value = String(axis === 'w' ? shape.width : shape.height);
-      if (axis === 'w' ? shape.width === now : shape.height === now) opt.selected = true;
-      sel.appendChild(opt);
-    }
-    sel.addEventListener('change', () => {
-      const n = Math.trunc(Number(sel.value)) || 1;
-      resize(axis === 'w' ? n : 1, axis === 'h' ? n : 1);
+    inp.value = String(now);
+    inp.style.width = '56px';
+    inp.title = `Số ô theo chiều ${axis === 'w' ? 'ngang' : 'dọc'}, 1..${LOCK_MAX}. `
+      + 'Một Lock chỉ dài theo một chiều: nhập > 1 thì chiều kia tự về 1.';
+    const commitSize = () => {
+      const typed = Number(inp.value);
+      if (inp.value.trim() === '' || !Number.isInteger(typed) || typed < 1 || typed > LOCK_MAX) {
+        toast(`${label}: cần số nguyên 1..${LOCK_MAX}`, true);
+        inp.value = String(now);
+        return;
+      }
+      // Typing 1 keeps the other axis only while that shape is valid; legacy
+      // data outside the authored shapes falls back to 1x1 once edited.
+      const keepW = typed > 1 ? 1 : u.width;
+      const keepH = typed > 1 ? 1 : u.height;
+      const w = axis === 'w' ? typed : (P.lockSupported(keepW, keepH) ? keepW : 1);
+      const h = axis === 'h' ? typed : (P.lockSupported(keepW, keepH) ? keepH : 1);
+      resize(w, h);
+    };
+    inp.addEventListener('change', commitSize);
+    inp.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      e.stopPropagation();
+      commitSize();
     });
-    sizeWrap.appendChild(sel);
-  }
+    wrap.appendChild(inp);
+    return wrap;
+  };
+  sizeWrap.appendChild(sizeInput('w', 'Ngang'));
+  sizeWrap.appendChild(sizeInput('h', 'Dọc'));
   box.appendChild(sizeWrap);
   if (!supported) {
     const fix = el('div', 'field');
