@@ -627,35 +627,30 @@
   /* ── Colour pair focus ──────────────────────────────────────────────
    * A frog eats only food of its own IDColor, so clicking a frog or a food
    * lights every piece of that colour: both the frogs and the foods that feed
-   * them. Matching pieces glow; the rest fade back but stay readable. */
+   * them.
+   *
+   * Only the matching pieces change. Everything else on the board keeps its
+   * normal appearance — nothing is dimmed, greyed or hidden, so the level stays
+   * fully readable while a colour is in focus. The highlight has to stand out
+   * on its own rather than by pushing the rest of the board back. */
   #boardWrap { position: relative; }
-  #board.has-color-focus .cell .ico,
-  #board.has-color-focus .cell .mechanic-badge,
-  #board.has-color-focus .cell .stack,
-  #board.has-color-focus .cell .paramtag,
-  #board.has-color-focus .cell .keytag,
-  #board.has-color-focus .cell .idtag { transition: opacity .12s ease, filter .12s ease; }
-  /* Non-matching pieces recede: dimmed and desaturated, never invisible. */
-  #board.has-color-focus .cell.cf-dim .ico,
-  #board.has-color-focus .cell.cf-dim .mechanic-badge,
-  #board.has-color-focus .cell.cf-dim .stack { opacity: .3; filter: grayscale(.6); }
-  #board.has-color-focus .cell.cf-dim .paramtag,
-  #board.has-color-focus .cell.cf-dim .keytag,
-  #board.has-color-focus .cell.cf-dim .idtag { opacity: .28; }
-  /* Matching partners: a soft halo in the piece's own colour. */
+  #board.has-color-focus .cell .ico { transition: filter .12s ease; }
+
+  /* Matching pieces: a soft halo in the piece's own colour, nothing more. */
   .cell.cf-match::before {
     content: ''; position: absolute; inset: 0; border-radius: 9px; pointer-events: none;
-    z-index: 3; box-shadow: inset 0 0 0 2.5px var(--cf-hue, #fff), 0 0 14px var(--cf-glow, #fff6);
+    z-index: 3; box-shadow: inset 0 0 0 2px var(--cf-hue, #fff), 0 0 10px var(--cf-glow, #fff6);
   }
   .cell.cf-match .ico {
-    filter: drop-shadow(0 0 6px var(--cf-glow, #fff8)) drop-shadow(0 2px 2px rgba(0,0,0,.45));
+    filter: drop-shadow(0 0 4px var(--cf-glow, #fff8)) drop-shadow(0 2px 2px rgba(0,0,0,.45));
   }
-  /* The clicked piece: brighter halo and a thicker ring, unmistakable. */
+  /* The clicked piece: an unmistakable ring, since the rest of the board is
+   * untouched and the anchor must still be identifiable among its partners. */
   .cell.cf-anchor::before {
-    box-shadow: inset 0 0 0 3.5px var(--cf-hue, #fff), 0 0 20px var(--cf-hue, #fff);
+    box-shadow: inset 0 0 0 3px var(--cf-hue, #fff), 0 0 16px var(--cf-hue, #fff);
   }
   .cell.cf-anchor { z-index: 4; }
-  .cell.cf-anchor .ico { filter: drop-shadow(0 0 10px var(--cf-hue, #fff)) drop-shadow(0 2px 2px rgba(0,0,0,.45)); }
+  .cell.cf-anchor .ico { filter: drop-shadow(0 0 8px var(--cf-hue, #fff)) drop-shadow(0 2px 2px rgba(0,0,0,.45)); }
 
   /* Per-colour tally pinned over the board while a colour is focused. */
   #colorFocusBar {
@@ -3072,16 +3067,15 @@ function renderBoard() {
       if (state.keyFocus != null && cellKeyId === state.keyFocus) cell.classList.add('key-focus');
 
       // Colour pair focus: light every piece sharing the focused colour.
+      // Cells that do not match are left exactly as they are — the board is
+      // never dimmed, so the level stays fully readable.
       if (cf) {
         const piece = innerPiece(v);
         if (piece.isPiece && piece.color === cf.color) {
           cell.classList.add('cf-match');
           cell.style.setProperty('--cf-hue', cf.hex);
           cell.style.setProperty('--cf-glow', cf.glow);
-          if (c === cf.c && r === cf.r) cell.classList.add('cf-anchor');
-          else cell.classList.add('cf-partner');
-        } else {
-          cell.classList.add('cf-dim');
+          cell.classList.add(c === cf.c && r === cf.r ? 'cf-anchor' : 'cf-partner');
         }
       }
 
