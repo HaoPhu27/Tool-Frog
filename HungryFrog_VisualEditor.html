@@ -1080,6 +1080,8 @@ function validateMechanicLevel(raw) {
   // Extra cells reserved by a multi-cell Lock. Unity (DataLevelIO) requires
   // each to be Empty, and two Locks may not share one.
   const lockCells = new Map();
+  // The editor authors Locks only as 1x1 or up to 4 cells along one axis.
+  const LOCK_MAX = 4;
 
   for (let y = 0; y < map.length; y++) {
     for (let x = 0; x < width; x++) {
@@ -1108,6 +1110,7 @@ function validateMechanicLevel(raw) {
         const lockW = width0 === 0 ? 1 : width0;
         const lockH = height0 === 0 ? 1 : height0;
         if (lockW > 1 && lockH > 1) errors.push(`${label}: Lock chỉ kéo một chiều ngang hoặc dọc (${lockW}×${lockH}).`);
+        if (lockW > LOCK_MAX || lockH > LOCK_MAX) errors.push(`${label}: Lock (${lockW}×${lockH}) dài quá ${LOCK_MAX} ô.`);
         if (x + lockW > width || y + lockH > map.length) {
           errors.push(`${label}: Lock (${lockW}×${lockH}) tràn ra ngoài bàn.`);
         } else {
@@ -1164,6 +1167,7 @@ function validateMechanicLevel(raw) {
         const size = Math.trunc(value / 10000000);
         const w = size % 10, h = Math.trunc(size / 10) % 10;
         if (w > 1 && h > 1) errors.push(`${where}: Lock chỉ kéo một chiều (${w}×${h}).`);
+        if (w > LOCK_MAX || h > LOCK_MAX) errors.push(`${where}: Lock (${w}×${h}) dài quá ${LOCK_MAX} ô.`);
         usePieceId(idOf(value, type), where);
         continue;
       }
@@ -1350,6 +1354,8 @@ const COLORS = [
   { id: 26, name: 'PastelOrange', hex: '#D2914F' },
 ];
 
+// Longest side of a Lock the editor authors (1x1, Nx1 or 1xN with N <= 4).
+const LOCK_MAX = 4;
 const DIR = { Up: 0, Down: 1, Left: 2, Right: 3 };
 const DIR_NAME = ['Up', 'Down', 'Left', 'Right'];
 const DIR_ARROW = ['↑', '↓', '←', '→'];
@@ -1423,6 +1429,20 @@ const P = {
   lockSize(v) {
     const u = P.unpackLock(v);
     return (u.width > 1 && u.height > 1) ? null : { w: u.width, h: u.height };
+  },
+  // A Lock the editor authors is 1x1 or up to LOCK_MAX cells along one axis.
+  // Imported values are read as they are; only new / moved / copied ones must
+  // fit these shapes, and the inspector offers only them.
+  lockSupported(width, height) {
+    if (width <= 1 && height <= 1) return true;
+    return (width === 1 || height === 1) && width <= LOCK_MAX && height <= LOCK_MAX;
+  },
+  /** {width, height} nearest to an imported size that lockSupported accepts. */
+  lockNearestSize(width, height) {
+    const w = Math.min(LOCK_MAX, Math.max(1, width));
+    const h = Math.min(LOCK_MAX, Math.max(1, height));
+    // A shape that runs both ways falls back to its height along one column.
+    return (w > 1 && h > 1) ? { width: 1, height: h } : { width: w, height: h };
   },
 
   packKey(keyId, id) { return ((Math.trunc(id) % 1000) * 100 + (Math.trunc(keyId) % 100)) * 100 + TYPE.Key; },
@@ -2702,6 +2722,9 @@ function isLockChild(doc, c, r) {
  * still blocks, and only a Lock anchor may sit inside the footprint.
  */
 function lockFootprintBlocker(doc, c, r, w, h, source = null) {
+  if (!P.lockSupported(w, h)) {
+    return `A Lock is 1x1 or up to ${LOCK_MAX} cells along one axis (${w}x${h}).`;
+  }
   const cells = lockFootprint(doc, c, r, w, h);
   if (!cells) return 'Lock footprint exceeds the board.';
   const isSource = (point) => source && point.c === source.c && point.r === source.r;
@@ -2737,9 +2760,10 @@ function relocateLock(doc, from, to) {
 
 /** Stamps a standalone Lock (and its reserved footprint) at (c, r). */
 function placeLock(doc, c, r, color, options = {}) {
-  const w = Math.min(9, Math.max(1, Math.trunc(options.width ?? state.lockWidth) || 1));
-  const h = Math.min(9, Math.max(1, Math.trunc(options.height ?? state.lockHeight) || 1));
+  const w = Math.max(1, Math.trunc(options.width ?? state.lockWidth) || 1);
+  const h = Math.max(1, Math.trunc(options.height ?? state.lockHeight) || 1);
   if (w > 1 && h > 1) throw new Error('A Lock stretches along one axis only (Nx1 or 1xN).');
+  if (!P.lockSupported(w, h)) throw new Error(`A Lock is at most ${LOCK_MAX} cells along one axis (${w}x${h}).`);
   // Unity requires KeyId > 0; the palette colour is the KeyId.
   if (!(Number(color) > 0)) throw new Error('KeyId must be 1..99: Unity refuses a KeyId of 0.');
   const blocker = lockFit(doc, null, c, r, w, h);
@@ -3107,11 +3131,15 @@ function renderLockSizes() {
   group.hidden = state.tool.key !== 'lock' && state.tool.key !== 'key';
   if (group.hidden) return;
   host.innerHTML = '';
-  const shapes = [1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap(n => (n === 1 ? [[1, 1]] : [[n, 1], [1, n]]));
+  const shapes = [];
+  for (let n = 1; n <= LOCK_MAX; n++) {
+    shapes.push([n, 1]);
+    if (n > 1) shapes.push([1, n]);
+  }
   for (const [w, h] of shapes) {
     const b = el('button', state.lockWidth === w && state.lockHeight === h ? 'primary' : '', `${w}×${h}`);
     b.type = 'button';
-    b.title = `Đặt Lock ${w}×${h} — ô phụ phải trống`;
+    b.title = `Đặt Lock ${w}×${h} — ô phụ phải trống (tối đa ${LOCK_MAX} ô một chiều)`;
     b.addEventListener('click', () => {
       state.lockWidth = w;
       state.lockHeight = h;
@@ -3123,8 +3151,11 @@ function renderLockSizes() {
   const hint = document.getElementById('lockSizeHint');
   if (hint) {
     const name = COLORS[state.color]?.name;
+    const shape = state.tool.key === 'lock'
+      ? `Lock tối đa ${LOCK_MAX} ô một chiều · `
+      : 'Key luôn 1×1 · ';
     hint.textContent = state.color > 0
-      ? `Lock ${state.lockWidth}×${state.lockHeight} · KeyId ${state.color} (${name})`
+      ? `${shape}KeyId ${state.color} (${name})`
       : `Không đặt được: màu ${state.color} cho KeyId 0. Unity yêu cầu KeyId > 0 — chọn màu có ID khác 0.`;
   }
 }
@@ -4744,30 +4775,54 @@ function lockCard(d, c, r, v) {
   keyWrap.appendChild(keyInp);
   box.appendChild(keyWrap);
 
+  // Both axes only offer the shapes the editor authors: N along the picked
+  // axis up to LOCK_MAX, with the other axis pinned to 1. An imported Lock
+  // outside those shapes keeps its packed value until it is resized here.
+  const supported = P.lockSupported(u.width, u.height);
+  const resize = (w, h) => {
+    if (w > 1 && h > 1) { toast('A Lock stretches along one axis only (Nx1 or 1xN).', true); render(); return; }
+    const blocker = lockFit(d, { c, r }, c, r, w, h);
+    if (blocker) { toast(blocker, true); render(); return; }
+    apply(`Resize Lock to ${w}x${h}`, () => { setCell(d, c, r, P.packLock(u.keyId, w, h, u.id)); syncRawGrid(d); });
+    render();
+  };
   const sizeWrap = el('div', 'field');
   sizeWrap.appendChild(el('label', '', 'Kích thước (ngang × dọc)'));
-  for (const [axis, now] of [['w', u.width], ['h', u.height]]) {
+  // Each picker lists only supported shapes: N along its axis, the other axis
+  // pinned to 1 (so a Lock never runs both ways).
+  for (const axis of ['w', 'h']) {
+    const shapes = [];
+    for (let n = 1; n <= LOCK_MAX; n++) {
+      const shape = axis === 'w' ? { width: n, height: 1 } : { width: 1, height: n };
+      if (P.lockSupported(shape.width, shape.height)) shapes.push(shape);
+    }
+    const now = axis === 'w' ? u.width : u.height;
     const sel = el('select');
-    for (let n = 1; n <= 9; n++) {
-      const opt = el('option', '', `${n}${axis === 'w' ? '×1' : '×' }`);
-      opt.value = String(n);
-      opt.textContent = axis === 'w' ? `${n} x ${u.height}` : `${u.width} x ${n}`;
-      if (n === now) opt.selected = true;
+    sel.title = `Chỉ các dạng 1×1, N×1, 1×N với N ≤ ${LOCK_MAX}`;
+    for (const shape of shapes) {
+      const opt = el('option', '', `${shape.width} × ${shape.height}`);
+      opt.value = String(axis === 'w' ? shape.width : shape.height);
+      if (axis === 'w' ? shape.width === now : shape.height === now) opt.selected = true;
       sel.appendChild(opt);
     }
     sel.addEventListener('change', () => {
       const n = Math.trunc(Number(sel.value)) || 1;
-      const w = axis === 'w' ? n : u.width;
-      const h = axis === 'h' ? n : u.height;
-      if (w > 1 && h > 1) { toast('A Lock stretches along one axis only (Nx1 or 1xN).', true); render(); return; }
-      const blocker = lockFit(d, { c, r }, c, r, w, h);
-      if (blocker) { toast(blocker, true); render(); return; }
-      apply(`Resize Lock to ${w}x${h}`, () => { setCell(d, c, r, P.packLock(u.keyId, w, h, u.id)); syncRawGrid(d); });
-      render();
+      resize(axis === 'w' ? n : 1, axis === 'h' ? n : 1);
     });
     sizeWrap.appendChild(sel);
   }
   box.appendChild(sizeWrap);
+  if (!supported) {
+    const fix = el('div', 'field');
+    fix.appendChild(el('label', '', `Kích thước đọc được: ${u.width}×${u.height}`));
+    fix.appendChild(el('span', 'muted', `Ngoài dạng editor tạo (tối đa ${LOCK_MAX} ô một chiều) — giữ nguyên dữ liệu cho tới khi đổi.`));
+    box.appendChild(fix);
+    const target = P.lockNearestSize(u.width, u.height);
+    const fit = el('button', 'primary', `Chuyển về ${target.width}×${target.height}`);
+    fit.type = 'button';
+    fit.addEventListener('click', () => resize(target.width, target.height));
+    box.appendChild(fit);
+  }
 
   const move = el('div', 'row-btns');
   const at = (dc, dr) => {
@@ -4953,7 +5008,7 @@ function keyGroupCard(d, c, r, v) {
     const [a, b] = colRange();
     const kid = Math.max(1, Math.min(99, Math.trunc(Number(stampInp.value) || 1)));
     const w = b - a + 1;
-    if (w > 9) { toast('Một ổ khóa dài tối đa 9 ô — hãy chia thành nhiều rào.', true); return; }
+    if (w > LOCK_MAX) { toast(`Một ổ khóa dài tối đa ${LOCK_MAX} ô — hãy chia thành nhiều rào.`, true); return; }
     const blocker = lockFootprintBlocker(d, a, r, w, 1);
     if (blocker) { toast(blocker, true); return; }
     apply(`Tạo rào khóa ${w}×1 ở hàng ${r}`, () => placeLock(d, a, r, kid, { width: w, height: 1 }));

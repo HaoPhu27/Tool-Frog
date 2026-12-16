@@ -49,6 +49,8 @@ function validateMechanicLevel(raw) {
   // Extra cells reserved by a multi-cell Lock. Unity (DataLevelIO) requires
   // each to be Empty, and two Locks may not share one.
   const lockCells = new Map();
+  // The editor authors Locks only as 1x1 or up to 4 cells along one axis.
+  const LOCK_MAX = 4;
 
   for (let y = 0; y < map.length; y++) {
     for (let x = 0; x < width; x++) {
@@ -77,6 +79,7 @@ function validateMechanicLevel(raw) {
         const lockW = width0 === 0 ? 1 : width0;
         const lockH = height0 === 0 ? 1 : height0;
         if (lockW > 1 && lockH > 1) errors.push(`${label}: Lock chỉ kéo một chiều ngang hoặc dọc (${lockW}×${lockH}).`);
+        if (lockW > LOCK_MAX || lockH > LOCK_MAX) errors.push(`${label}: Lock (${lockW}×${lockH}) dài quá ${LOCK_MAX} ô.`);
         if (x + lockW > width || y + lockH > map.length) {
           errors.push(`${label}: Lock (${lockW}×${lockH}) tràn ra ngoài bàn.`);
         } else {
@@ -133,6 +136,7 @@ function validateMechanicLevel(raw) {
         const size = Math.trunc(value / 10000000);
         const w = size % 10, h = Math.trunc(size / 10) % 10;
         if (w > 1 && h > 1) errors.push(`${where}: Lock chỉ kéo một chiều (${w}×${h}).`);
+        if (w > LOCK_MAX || h > LOCK_MAX) errors.push(`${where}: Lock (${w}×${h}) dài quá ${LOCK_MAX} ô.`);
         usePieceId(idOf(value, type), where);
         continue;
       }
