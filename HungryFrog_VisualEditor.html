@@ -3676,10 +3676,6 @@ function renderBoard() {
           lock.style.boxShadow = `inset 0 0 0 2px ${named}`;
         }
         cell.appendChild(lock);
-        const t = document.createElement('div');
-        t.className = 'keytag';
-        t.textContent = 'K' + keyIdOf(v);
-        cell.appendChild(t);
         if (lockSize && (lockSize.w > 1 || lockSize.h > 1)) {
           const dims = document.createElement('div');
           dims.className = 'lock-dims';
@@ -3750,12 +3746,6 @@ function renderBoard() {
             cell.style.setProperty('--wrap-ring', named);
             cell.style.setProperty('--wrap-tint', named.length === 7 ? named + '2b' : '#d9a05b2b');
           }
-        }
-        if (ico.keyId) {
-          const t = document.createElement('div');
-          t.className = 'keytag';
-          t.textContent = 'K' + ico.keyId;
-          cell.appendChild(t);
         }
         if (ico.dir !== undefined) {
           const a = document.createElement('div');
@@ -5324,7 +5314,6 @@ function queueEditor(owner, key = 'ListObjects', mode = 'position', box = null) 
       img.draggable = false;
       chip.appendChild(img);
       if (queuedLock) {
-        chip.appendChild(el('span', 'qs-key', 'K' + queuedLock.keyId));
         chip.appendChild(el('span', 'qs-pos', String(item.Position ?? '—')));
         chip.appendChild(el('span', 'qs-id', '#' + queuedLock.id));
         chip.addEventListener('click', () => { state.queueFocus = item; render(); });
@@ -5347,10 +5336,6 @@ function queueEditor(owner, key = 'ListObjects', mode = 'position', box = null) 
         mini.draggable = false;
         mini.title = badgeKey === 'key' ? `KeyId ${piece.keyId}` : `Trong ${TYPE_NAME[piece.wrap]}`;
         chip.appendChild(mini);
-      }
-      if (piece.keyId != null && piece.wrap) {
-        const kt = el('span', 'qs-key', 'K' + piece.keyId);
-        chip.appendChild(kt);
       }
       chip.appendChild(el('span', 'qs-pos', String(item.Position ?? '—')));
       chip.appendChild(el('span', 'qs-id', '#' + P.id(value)));
@@ -7321,7 +7306,6 @@ function elevatorOverviewCard(obj, active) {
           img.alt = '';
           img.draggable = false;
           cell.appendChild(img);
-          cell.appendChild(el('span', 'ov-stack', 'K' + queuedLock.keyId));
           cell.title += ` · Lock ${queuedLock.width}×${queuedLock.height} · KeyId ${queuedLock.keyId}`;
         } else if (piece.isPiece) {
           const img = el('img');
