@@ -4698,16 +4698,37 @@ function renderCellCard(d, c, r, part) {
       render();
     }, true));
   }
-  // A Lock's palette colour IS its KeyId: the same swatch sets the pair, the
-  // tint on the board and this field, so the two can never drift apart.
-  if (m === TYPE.Lock && part !== 'mechanic') {
-    const u = P.unpackLock(v);
-    card.appendChild(selectField('Màu chìa (KeyId)', COLORS.map(color => `${color.name} · ${color.id}`), u.keyId, (keyId) => {
-      // Colour alone is shared: moving the KeyId needs a free KeyId, so the
-      // pair card's button does that atomically instead.
-      if (keyId !== u.keyId) toast('Đổi KeyId của ổ phải đổi cả cặp — dùng nút "Đổi màu cả cặp" bên dưới.', true);
+  // Lock, Key and KeyFrog each pick their own KeyId colour: same colour = same
+  // pair. Only this half changes; the commit guard still refuses a colour that
+  // already has this role (one Lock and one key per colour).
+  if ((m === TYPE.Lock || m === TYPE.Key || m === TYPE.KeyNormal) && part !== 'mechanic') {
+    const cur = keyIdOf(v);
+    const wrap = el('div', 'field');
+    wrap.appendChild(el('label', '', m === TYPE.Lock ? 'Màu ổ khóa (KeyId)' : 'Màu chìa (KeyId)'));
+    const sel = el('select');
+    sel.title = 'Đổi màu riêng quân này — ổ và chìa cùng màu sẽ thành một cặp';
+    for (const option of COLORS) {
+      if (Number(option.id) === 0) continue; // KeyId 0 never pairs
+      const item = el('option', '', `${option.name} · ${option.id}`);
+      item.value = String(option.id);
+      if (Number(option.id) === cur) item.selected = true;
+      sel.appendChild(item);
+    }
+    decorateColorSelect(sel);
+    sel.addEventListener('change', () => {
+      const next = Math.trunc(Number(sel.value));
+      if (Number.isInteger(next) && next > 0 && next !== cur) {
+        apply(`Recolor ${m === TYPE.Lock ? 'lock' : 'key'} KeyId ${cur} → ${next}`, () => {
+          setKeyIdAt(d, c, r, next);
+          syncRawGrid(d);
+        });
+        const done = keyIdOf(getCell(d, c, r));
+        state.keyFocus = Number.isInteger(done) && done > 0 ? done : null;
+      }
       render();
-    }, true));
+    });
+    wrap.appendChild(sel);
+    card.appendChild(wrap);
   }
   if (part === 'piece') {
     if (P.isWrapper(m)) card.appendChild(wrappedPieceField(d, c, r, m, P.unpackWrapped(v)));
