@@ -310,8 +310,10 @@
   #lvModal .hint.err { color: #ff9b8f; }
   #lvModal .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 
-  /* ── Color tools: compact topbar buttons + two modal swaps ── */
+  /* ── Color tools: compact sidebar buttons + two modal swaps ── */
   button.compact { padding: 3px 8px; border-radius: 999px; font-size: 11.5px; line-height: 1.35; }
+  #sideActions { display: flex; flex-wrap: wrap; gap: 6px; }
+  #sideActions button { flex: 1 1 auto; padding: 5px 8px; border-radius: 9px; font-size: 12px; }
   #colorModal, #swapModal {
     position: fixed; inset: 0; z-index: 6000; display: none;
     align-items: center; justify-content: center; background: rgba(0,0,0,.55);
@@ -614,6 +616,9 @@
     border: 1px solid #0b1216; pointer-events: none;
   }
   .cell.link-focus::after { box-shadow: inset 0 0 0 3px #34d399 !important; }
+  .cell.connect-ok::after { box-shadow: inset 0 0 0 2px #60a5fa88 !important; cursor: crosshair; }
+  .cell.pair-pending::after { box-shadow: inset 0 0 0 3px #facc15, inset 0 0 0 6px #facc1588 !important; }
+  .cell.pair-pending .group-num { background: #facc15; }
   .cell.key-focus::after { box-shadow: inset 0 0 0 3px #ffd35c !important; }
   .cell .paramtag.layers {
     color: #eaf6ff; background: #123a55e6; border: 1px solid #7cc4f0aa;
@@ -769,10 +774,6 @@
     <button id="btnUndo" title="Undo (Ctrl+Z)">↶ Undo</button>
     <button id="btnRedo" title="Redo (Ctrl+Y)">↷ Redo</button>
     <button id="btnReveal" title="Hiện quân ẩn — hiện loại và màu thật của ếch/thức ăn ẩn thay vì dấu ?">👁 Hiện quân ẩn</button>
-    <div class="pills" role="group" aria-label="Công cụ màu">
-      <button id="btnRecolorAll" class="compact" aria-haspopup="dialog" aria-expanded="false" title="Đổi toàn bộ quân của một màu sang màu khác (một bước hoàn tác)">🎨 Đổi màu</button>
-      <button id="btnColorMix" class="compact" aria-haspopup="dialog" aria-expanded="false" title="Chia lại màu ếch/thức ăn theo bộ màu đã chọn, giữ nguyên tỉ lệ 1 ếch : 2 thức ăn">🔀 Phân phối màu</button>
-    </div>
     <button id="btnExport" class="primary" title="Write the edited level back into its source file (Ctrl+S)">💾 Export</button>
   </header>
 
@@ -830,7 +831,12 @@
     </section>
 
     <aside id="right">
-      <div class="panel-title">🔍 Inspector</div>
+      <div class="panel-title">⚙️ Chức năng</div>
+      <div id="sideActions">
+        <button id="btnRecolorAll" class="compact" aria-haspopup="dialog" aria-expanded="false" title="Đổi toàn bộ quân của một màu sang màu khác (một bước hoàn tác)">🎨 Đổi màu</button>
+        <button id="btnColorMix" class="compact" aria-haspopup="dialog" aria-expanded="false" title="Chia lại màu ếch/thức ăn theo bộ màu đã chọn, giữ nguyên tỉ lệ 1 ếch : 2 thức ăn">🔀 Phân phối màu</button>
+      </div>
+      <div class="panel-title" style="margin-top:14px">🔍 Thông tin</div>
       <div id="inspector"></div>
       <div class="panel-title" style="margin-top:14px">🧩 Mechanics in this level</div>
       <div id="mechanicsList"></div>
@@ -2255,6 +2261,37 @@ function groupsReferencing(doc, id) {
   return found;
 }
 
+/**
+ * Connect is a PAIR: exactly two distinct frog/food IDs. Legacy files may still
+ * hold groups of >2 (and records with 0/1 ID); those load and export untouched
+ * and are only ever shown / deleted, never extended.
+ */
+function isPairRecord(group, entry) {
+  const ids = groupMemberIds(entry);
+  return group === 'connection' && ids.length === 2 && Number(ids[0]) !== Number(ids[1]);
+}
+
+/** A piece already participating in a link must be unlinked first. */
+function conflictingPairIndex(doc, id) {
+  if (id <= 0) return -1;
+  return (doc.raw.DataConnections || []).findIndex(entry =>
+    groupMemberIds(entry).some(member => Number(member) === id));
+}
+
+/** "Quân #3 ↔ Quân #7 (Ếch xanh)" — a legacy record in readable form. */
+function describeConnection(doc, entry) {
+  const ids = groupMemberIds(entry);
+  if (!ids.length) return 'liên kết trống (0 ID)';
+  const cells = groupCandidateCells(doc || { grid: [] }, 'connection');
+  return ids.map((raw) => {
+    const id = Number(raw);
+    const cell = cells.get(id);
+    if (!cell) return `ID #${id} (ngoài bàn)`;
+    const piece = innerPiece(cell.v);
+    return `Quân #${id} (${TYPE_NAME[piece.type] ?? '?'} ${COLORS[piece.color]?.name ?? piece.color})`;
+  }).join(' ↔ ');
+}
+
 function ensureGroupEntry(doc, group, opts = {}) {
   const list = ensureArray(doc.raw, groupKey(group));
   if (opts.index !== undefined && list[opts.index]) return { entry: list[opts.index], index: opts.index };
@@ -2565,6 +2602,7 @@ const state = {
   selection: null,          // { c, r } | { overlay: kind, id } | null
   drag: null,              // { source: 'palette'|'cell', tool?, from?, value?, img }
   pick: null,              // { group: 'connection'|'bombwall', index } while choosing cells
+  connect: null,           // pending Connect click: { group: 'connection', anchor: { c, r, id } }
   record: null,            // panel override: { key, index } focused mechanic record
   resize: null,            // { rows, cols, doc } live corner-drag preview; null when idle
   dimsDraft: null,         // { cols: string, rows: string } numeric width/height being typed
@@ -2600,15 +2638,17 @@ function renderPalettes() {
     for (const t of tools) {
       const el = document.createElement('div');
       el.className = 'tool' + (state.tool.key === t.key ? ' active' : '');
-      el.draggable = Boolean(t.kind);
+      el.draggable = Boolean(t.kind) && t.group !== 'connection';
       el.dataset.tool = t.key;
       el.title = t.label + (t.color ? ' (uses selected color)' : '')
         + (t.kind === 'region' ? ' — place on board, edit size/contents in the inspector' : '')
-        + (t.kind === 'group' ? ' — click cells on the board to build a new group' : '');
+        + (t.key === 'connect' ? ' — click two frog/food cells to link them as one pair' : '')
+        + (t.kind === 'group' && t.key !== 'connect' ? ' — click cells on the board to build a new group' : '');
       const icon = mechanicArt(t.key) || (t.type === TYPE.Frog || t.type === TYPE.Food ? pieceImage(t.type, state.color) : t.icon);
       el.innerHTML = `<img src="${icon}" alt="" draggable="false" /><span>${t.label}</span>`;
-      el.addEventListener('click', () => { state.tool = t; renderPalettes(); renderInspector(); });
+      el.addEventListener('click', () => selectTool(t));
       el.addEventListener('dragstart', (e) => {
+        if (t.group === 'connection') { e.preventDefault(); return; }
         state.drag = { source: 'palette', tool: t };
         e.dataTransfer.setData('text/plain', 'hf-tool:' + t.key);
         e.dataTransfer.effectAllowed = 'copy';
@@ -2644,6 +2684,22 @@ function renderPalettes() {
   const c = COLORS[state.color];
   document.getElementById('curSwatch').style.background = c.hex;
   document.getElementById('curColorName').textContent = `${c.name} (${c.id})`;
+}
+
+/** Any tool click/mode switch drops a half-made Connect pair (no silent commit). */
+function clearPendingConnect() {
+  if (state.connect) { state.connect = null; return true; }
+  return false;
+}
+
+function selectTool(t) {
+  state.tool = t;
+  clearPendingConnect();
+  if (t.group === 'connection') state.pick = null;
+  renderPalettes();
+  renderInspector();
+  renderBoard();
+  syncPickBar();
 }
 
 /* Ghost image that follows the cursor during HTML5 drag. */
@@ -2810,6 +2866,18 @@ function drawConnectionLines(d, cs) {
       layer.appendChild(line);
       drawn++;
     }
+    // Legacy records with more than two members also get their closing
+    // chord, so a 3+ group reads as one link rather than an open chain.
+    if (pts.length > 2) {
+      const a = pts[pts.length - 1], b = pts[0];
+      layer.appendChild(svgEl('line', {
+        x1: a.c * (cs + 3) + cs / 2, y1: a.r * (cs + 3) + cs / 2,
+        x2: b.c * (cs + 3) + cs / 2, y2: b.r * (cs + 3) + cs / 2,
+        stroke: focused ? '#34d399' : hue,
+        class: focused ? 'focus' : 'chord dim',
+      }));
+      drawn++;
+    }
     if (focused) for (const p of pts) {
       layer.appendChild(svgEl('circle', {
         cx: p.c * (cs + 3) + cs / 2, cy: p.r * (cs + 3) + cs / 2, fill: '#34d399', stroke: '#052e22',
@@ -2895,6 +2963,11 @@ function renderBoard() {
       if (state.selection && state.selection.c === c && state.selection.r === r && !state.selection.overlay) {
         cell.classList.add('sel');
       }
+      // The first click of a Connect pair stays highlighted until there is a
+      // second click or the pair is cancelled.
+      if (state.connect?.doc === d && state.connect.anchor.c === c && state.connect.anchor.r === r) {
+        cell.classList.add('pair-pending');
+      }
       const gid = P.id(v);
       const refs = gid > 0 ? groupsReferencing(d, gid) : [];
       // A Connect group lists bare IDs, which other cell types can share, so a
@@ -2913,6 +2986,9 @@ function renderBoard() {
       }
       if (m === TYPE.BombWall && refs.some(x => x.group === 'bombwall')) cell.classList.add('group-b');
       if (state.pick) cell.classList.add('pick-on');
+      if (state.tool && state.tool.key === 'connect' && groupAcceptsValue('connection', v) && P.id(v) > 0) {
+        cell.classList.add('connect-ok');
+      }
 
       // Lock/Key KeyId focus: every piece sharing the focused KeyId lights up.
       const cellKeyId = keyIdOf(v);
@@ -3859,7 +3935,7 @@ function renderCellCard(d, c, r, part) {
   });
   actions.appendChild(dup);
   card.appendChild(actions);
-  card.appendChild(groupMembership(d, P.id(v), v));
+  if (m === TYPE.BombWall) card.appendChild(groupMembership(d, P.id(v), v));
 
   return card;
 }
@@ -4270,8 +4346,8 @@ function groupMembership(d, id, cellValue) {
   const card = el('div', 'card');
   card.appendChild(el('div', 'group-label', 'Groups'));
   if (!(id > 0)) { card.appendChild(el('div', '', '<span class="muted">This cell has no ID.</span>')); return card; }
-  for (const [group, key] of Object.entries(GROUP_KEYS)) {
-    const label = group === 'connection' ? 'Connect' : 'BombWall';
+  {
+    const group = 'bombwall', key = groupKey(group), label = 'BombWall';
     const list = d.raw[key] || [];
     // Groups store bare IDs and other cell types can carry the same one, so a
     // cell that the group's picker rejects is never shown as a member (or
@@ -4421,6 +4497,7 @@ function renderMechanicsList() {
   const row = (label, chip, onClick) => {
     const r = el('div', 'list-item');
     const g = el('div', 'grow', label);
+    g.title = label;
     r.appendChild(g);
     if (chip !== undefined) r.appendChild(el('span', 'chip', String(chip)));
     if (onClick) { r.style.cursor = 'pointer'; r.addEventListener('click', onClick); }
@@ -4474,8 +4551,10 @@ function renderMechanicsList() {
     row(`BigBox #${b.ID} · ${b.Arena?.X}×${b.Arena?.Y}`, `${(b.ListObjects || []).length}`,
       focusOverlay('bigbox', b.ID))));
 
-  section('Connections', (raw.DataConnections || []).map((c, i) =>
-    row(`Connect group ${i + 1}`, (c.ListIDObjects || []).join(', ') || 'empty', focusRecord('DataConnections', i))));
+  section('Liên kết cặp (Connect)', (raw.DataConnections || []).map((c, i) =>
+    row(`${isPairRecord('connection', c) ? 'Cặp' : 'Liên kết cũ'} #${i + 1} · ${describeConnection(d, c)}`,
+      isPairRecord('connection', c) ? (c.ListIDObjects || []).join(' ↔ ') : `${(c.ListIDObjects || []).length} ID`,
+      focusRecord('DataConnections', i))));
 
   section('BombWalls', (raw.DataBombWalls || []).map((c, i) =>
     row(`BombWall group ${i + 1}`, (c.ListIDObjects || []).join(', ') || 'empty', focusRecord('DataBombWalls', i))));
@@ -4495,8 +4574,18 @@ function renderRecordCard(d, record) {
   if (!entry) return null;
   const card = el('div', 'card');
   const kind = key === 'DataObjectPipes' ? 'Pipe' : key === 'DataObjectExpandBoxes' ? 'ExpandBox'
-    : key === 'DataConnections' ? 'Connect group' : key === 'DataBombWalls' ? 'BombWall group' : key;
+    : key === 'DataConnections' ? (isPairRecord('connection', entry) ? 'Cặp nối' : 'Liên kết cũ') : key === 'DataBombWalls' ? 'BombWall group' : key;
   card.appendChild(el('div', 'field', `<label>${kind}</label><span class="val">#${entry.ID ?? index + 1}</span>`));
+  if (key === 'DataConnections') {
+    card.appendChild(el('div', 'muted', describeConnection(d, entry)));
+    const show = el('button', state.linkFocus === index ? 'primary' : '', '🔗 Đường nối');
+    show.title = 'Làm nổi đường nối trên bàn';
+    show.addEventListener('click', () => {
+      state.linkFocus = state.linkFocus === index ? null : index;
+      render();
+    });
+    card.appendChild(show);
+  }
   // Mirror a pipe-cell edit into every board cell that carries this pipe ID.
   const eachPipeCell = (fn) => {
     const { rows, cols } = gridSize(d.grid);
@@ -4530,17 +4619,18 @@ function renderRecordCard(d, record) {
     card.appendChild(queueEditor(entry, 'ListObjects', 'position'));
   } else if (key === 'DataObjectExpandBoxes') {
     card.appendChild(queueEditor(entry, 'ListObjects', 'position'));
-  } else if (key === 'DataConnections' || key === 'DataBombWalls') {
-    card.appendChild(groupEditor(d, key === 'DataConnections' ? 'connection' : 'bombwall', index));
+  } else if (key === 'DataBombWalls') {
+    card.appendChild(groupEditor(d, 'bombwall', index));
   }
   const row = el('div', 'row-btns');
   const close = el('button', '', '✕ Close');
   close.addEventListener('click', () => { state.record = null; render(); });
   row.appendChild(close);
   {
-    const del = el('button', 'danger', '🗑 Delete record');
+    const del = el('button', 'danger', key === 'DataConnections' ? '🗑 Xóa liên kết' : '🗑 Delete record');
     del.addEventListener('click', () => {
       if (!window.confirm('Delete this record from the level file? Undo is available.')) return;
+      if (key === 'DataConnections') { deleteConnection(d, index); return; }
       apply('Delete record', () => {
         const arr = d.raw[key];
         if (Array.isArray(arr) && arr[index] === entry) arr.splice(index, 1);
@@ -4563,8 +4653,7 @@ function groupEditor(d, group, index) {
   if (!entry) return el('div', 'empty-hint', 'Group not found.');
   const ids = groupMemberIds(entry);
   const candidates = groupCandidateCells(d, group);
-  const isConn = group === 'connection';
-  card.appendChild(el('div', 'field', `<label>${isConn ? 'Nhóm nối' : 'Nhóm tường bom'}</label>`
+  card.appendChild(el('div', 'field', `<label>Nhóm tường bom</label>`
     + `<span class="val">#${index + 1} · ${ids.length} ID</span>`));
   const showLink = el('button', state.linkFocus === index ? 'primary' : '',
     state.linkFocus === index ? '🔗 Đang nối trên bàn' : '🔗 Hiện đường nối');
@@ -4609,7 +4698,8 @@ function groupEditor(d, group, index) {
 
 function beginPick(group, index) {
   const d = doc();
-  if (!d) return;
+  if (!d || group !== 'bombwall') return;
+  clearPendingConnect();
   state.record = null;
   state.selection = null;
   state.pick = { group, index };
@@ -4668,6 +4758,90 @@ function pickCell(c, r) {
   syncPickBar();
   render();
   return true;
+}
+
+/* ── Connect: exactly two clicks make one linked pair ─────────────
+ * First click only remembers the cell (no mutation, no record). The second
+ * click commits { ListIDObjects: [first, second] } in a single Undo step.
+ * Escape / tool switch / mode change / a third tool click drops the pending
+ * anchor without touching the level. */
+
+/** Why a cell cannot be the first/second cell of a new pair, or null. */
+function connectRejectReason(d, c, r) {
+  const v = getCell(d, c, r);
+  const m = P.mechanic(v);
+  if (m < 1 || m > 4) return 'chỉ nối ếch / thức ăn (cả biến thể ẩn)';
+  if (P.id(v) <= 0) return null;        // a fresh ID is allocated on commit
+  const idx = conflictingPairIndex(d, P.id(v));
+  if (idx < 0) return null;
+  return `ô này đã nối với ô khác (liên kết #${idx + 1}) — hãy xóa liên kết đó trước`;
+}
+
+/** Folds a clicked cell into the pending pair; commits on the second click. */
+function connectClick(c, r) {
+  const d = doc();
+  if (!d) return;
+  const pending = state.connect?.doc === d ? state.connect.anchor : null;
+  if (pending?.c === c && pending.r === r) {
+    clearPendingConnect();
+    state.selection = null;
+    render();
+    return;
+  }
+  const why = connectRejectReason(d, c, r);
+  if (why) { toast(`(${c},${r}) ${why}`, true); return; }
+  const value = getCell(d, c, r);
+  if (!pending) {
+    state.connect = { doc: d, anchor: { c, r, value } };
+    state.record = null;
+    state.selection = { c, r };
+    toast('Đã chọn quân thứ nhất. Bấm quân thứ hai để nối cặp.');
+    render();
+    return;
+  }
+  clearPendingConnect();
+  const anchorValue = getCell(d, pending.c, pending.r);
+  if (anchorValue !== pending.value || connectRejectReason(d, pending.c, pending.r)) {
+    toast('Quân thứ nhất đã thay đổi. Hãy chọn lại cặp.', true);
+    render();
+    return;
+  }
+  const index = (d.raw.DataConnections || []).length;
+  apply('Nối cặp', () => {
+    const idFor = (packed, col, row) => {
+      const existing = P.id(packed);
+      if (existing > 0) return existing;
+      const id = nextPieceId(d);
+      setCell(d, col, row, P.withId(packed, id));
+      return id;
+    };
+    const first = idFor(anchorValue, pending.c, pending.r);
+    const second = idFor(value, c, r);
+    if (first === second) throw new Error('Hai quân có cùng ID.');
+    ensureArray(d.raw, 'DataConnections').push({ ListIDObjects: [first, second] });
+  });
+  if ((d.raw.DataConnections || []).length > index) {
+    state.linkFocus = index;
+    toast('Đã nối cặp.');
+  }
+  state.selection = { c, r };
+  render();
+}
+
+/** Deletes one whole connection record (pair or legacy group) in one Undo. */
+function deleteConnection(d, index) {
+  apply('Xóa liên kết', () => {
+    const arr = d.raw.DataConnections;
+    if (!Array.isArray(arr) || !arr[index]) throw new Error('Liên kết đã thay đổi — mở lại từ danh sách.');
+    arr.splice(index, 1);
+  });
+  if (state.linkFocus === index) state.linkFocus = null;
+  else if (state.linkFocus !== null && state.linkFocus > index) state.linkFocus--;
+  if (state.record && state.record.key === 'DataConnections') {
+    if (state.record.index === index) state.record = null;
+    else if (state.record.index > index) state.record.index--;
+  }
+  render();
 }
 
 function renderPickCard(d) {
@@ -4772,7 +4946,11 @@ function renderTabs() {
     r.appendChild(el('span', 'chip', 'L' + (d.raw.LevelId ?? '?')));
     if (i === state.active) r.style.borderColor = '#8ee04a';
     r.style.cursor = 'pointer';
-    r.addEventListener('click', () => { state.active = i; state.selection = state.pick = state.record = null; render(); });
+    r.addEventListener('click', () => {
+      state.active = i;
+      state.selection = state.pick = state.record = state.connect = null;
+      render();
+    });
     host.appendChild(r);
   });
 }
@@ -4800,23 +4978,28 @@ function wireBoard() {
     if (!pos || !doc()) return;
     const d = doc();
     if (state.pick) { pickCell(pos.c, pos.r); return; }
-    if (state.tool.kind === 'group') {
+    const picked = e.target.closest?.('[data-target-part]');
+    if (state.tool.kind === 'group' && state.tool.group === 'connection' && picked?.dataset.targetPart !== 'connection') {
+      connectClick(pos.c, pos.r);
+      return;
+    }
+    if (state.tool.kind === 'group' && state.tool.group !== 'connection') {
       beginPick(state.tool.group, (d.raw[groupKey(state.tool.group)] || []).length);
       pickCell(pos.c, pos.r);
       return;
     }
+    clearPendingConnect();
     state.record = null;
     const ov = overlayAt(d, pos.c, pos.r);
     // Click with a region tool = place a region anchored at this cell.
-    const picked = e.target.closest?.('[data-target-part]');
-    if (picked && !e.altKey) {
+    if (picked && (!e.altKey || picked.dataset.targetPart === 'connection')) {
       const part = picked.dataset.targetPart;
       if (part === 'region' && ov) state.selection = { overlay: ov.kind, id: Number(ov.obj.ID) };
       else if (part === 'connection') {
-        // Clicking a Connect badge both opens the group and lights up its links,
-        // so it is obvious which pieces that group joins.
         const idx = Number(picked.dataset.index);
-        state.linkFocus = state.linkFocus === idx ? null : idx;
+        clearPendingConnect();
+        state.pick = null;
+        state.linkFocus = idx;
         state.keyFocus = null;
         state.selection = null;
         state.record = { key: 'DataConnections', index: idx };
@@ -4854,10 +5037,15 @@ function wireBoard() {
     if (!pos || !d) return;
     if (state.pick) { pickCell(pos.c, pos.r); return; }
     if (state.tool && state.tool.kind === 'group') {
+      if (state.tool.group === 'connection') {
+        if (clearPendingConnect()) { state.selection = null; render(); }
+        return;
+      }
       beginPick(state.tool.group, (d.raw[groupKey(state.tool.group)] || []).length);
       pickCell(pos.c, pos.r);
       return;
     }
+    clearPendingConnect();
     apply('Erase cell', () => eraseCell(d, pos.c, pos.r));
     state.selection = { c: pos.c, r: pos.r };
     render();
@@ -4865,6 +5053,7 @@ function wireBoard() {
 
   // Drag a cell onto another cell: move (swap) or copy with Shift.
   board.addEventListener('dragstart', (e) => {
+    clearPendingConnect();   // dragging = mode change, never an incidental commit
     const pos = cellFromEvent(e);
     const d = doc();
     if (!pos || !d) { e.preventDefault(); return; }
@@ -4905,6 +5094,7 @@ function wireBoard() {
 
     if (drag.source === 'palette') {
       if (drag.tool.kind === 'region') { placeRegionAt(pos.c, pos.r, drag.tool.region); return; }
+      if (drag.tool.group === 'connection') return;
       if (drag.tool.kind === 'group') { beginPick(drag.tool.group, (d.raw[groupKey(drag.tool.group)] || []).length); pickCell(pos.c, pos.r); return; }
       if (state.pick) { pickCell(pos.c, pos.r); return; }
       apply('Add ' + drag.tool.label, () => placeTool(d, drag.tool, pos.c, pos.r, state.color));
@@ -5071,6 +5261,7 @@ function pickFromCell(v) {
   else if (m === TYPE.BombWall) key = 'bombWall';
   if (key && TOOL_BY_KEY[key]) {
     state.tool = TOOL_BY_KEY[key];
+    clearPendingConnect();
     const col = P.color(v);
     if (col >= 0) state.color = col;
     render();
@@ -5214,7 +5405,7 @@ async function loadFromHandle(handle) {
       openFolderDocs.set(handle, open);
       open.name = file.name;
       state.active = state.docs.indexOf(open);
-      state.selection = state.pick = state.record = null;
+      state.selection = state.pick = state.record = state.connect = null;
       render();
       setLevelStatus(`Loaded ${file.name}`);
       return;
@@ -5237,7 +5428,7 @@ async function loadFromHandle(handle) {
     openFolderDocs.set(handle, loaded);
     state.docs.push(loaded);
     state.active = state.docs.length - 1;
-    state.selection = state.pick = state.record = null;
+    state.selection = state.pick = state.record = state.connect = null;
     render();
     setLevelStatus(open
       ? `Reloaded ${file.name} from disk; your earlier edits stay in "${open.name}"`
@@ -5277,7 +5468,7 @@ async function loadLevelByNumber(value) {
     if (!doc) { setLevelStatus(`Cannot load ${entry.name}`, true); return; }
     state.docs.push(doc);
     state.active = state.docs.length - 1;
-    state.selection = state.pick = state.record = null;
+    state.selection = state.pick = state.record = state.connect = null;
     render();
     setLevelStatus(`${entry.name} · read-only copy — ${READONLY_HINT}`);
   } catch (error) {
@@ -5417,7 +5608,7 @@ async function submitNewLevel() {
   d.dirty = true;
   state.docs.push(d);
   state.active = state.docs.length - 1;
-  state.selection = state.pick = state.record = null;
+  state.selection = state.pick = state.record = state.connect = null;
   hideNewLevel();
   render();
   setLevelStatus(destination
@@ -5686,12 +5877,12 @@ window.addEventListener('keydown', (e) => {
   const d = doc();
   if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
     e.preventDefault();
-    if (d && undo(d)) { state.selection = null; state.dimsDraft = null; render(); }
+    if (d && undo(d)) { clearPendingConnect(); state.selection = null; state.dimsDraft = null; render(); }
     return;
   }
   if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) {
     e.preventDefault();
-    if (d && redo(d)) { state.selection = null; state.dimsDraft = null; render(); }
+    if (d && redo(d)) { clearPendingConnect(); state.selection = null; state.dimsDraft = null; render(); }
     return;
   }
   if (!d) return;
@@ -5706,6 +5897,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Escape') {
     if (state.resize) { cancelResizeDrag(); return; }
+    if (clearPendingConnect()) { state.selection = null; render(); return; }
     if (state.pick) { endPick(false); return; }
     state.selection = null;
     render();
@@ -5972,11 +6164,11 @@ function boot() {
   wireDims();
   document.getElementById('btnUndo').addEventListener('click', () => {
     const d = doc();
-    if (d && undo(d)) { state.selection = null; state.dimsDraft = null; render(); }
+    if (d && undo(d)) { clearPendingConnect(); state.selection = null; state.dimsDraft = null; render(); }
   });
   document.getElementById('btnRedo').addEventListener('click', () => {
     const d = doc();
-    if (d && redo(d)) { state.selection = null; state.dimsDraft = null; render(); }
+    if (d && redo(d)) { clearPendingConnect(); state.selection = null; state.dimsDraft = null; render(); }
   });
   document.getElementById('btnExport').addEventListener('click', exportDoc);
   const revealBtn = document.getElementById('btnReveal');
