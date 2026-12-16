@@ -1,3 +1,45 @@
+/**
+ * Counts Lock / Key roles per KeyId in one raw level, as Unity pairs them:
+ * a Lock is the 'lock' role, Key (9) and KeyFrog (11) are both the 'key' role,
+ * and Unity only checks that each KeyId occurs on both sides. Board cells and
+ * every ListObjects queue (pipe, elevator, chest, BigBox, WaterFlow) count.
+ * A multi-cell Lock is one value on its anchor, so it counts once.
+ *
+ * Pure and shared: the editor's commit / verifyEdit guard imports it as the
+ * same function that powers the export checks below.
+ *
+ * Returns { `KeyId:role`: count } with only non-zero counts, e.g.
+ * { '3:lock': 2, '3:key': 1 }; an unreadable value, and one whose KeyId is 0
+ * (reported separately, it cannot pair), is skipped.
+ */
+function countKeyPairs(raw) {
+  const counts = {};
+  const note = (value) => {
+    const v = Number(value);
+    if (!Number.isSafeInteger(v) || v <= 0) return;
+    const type = Math.trunc(v % 100);
+    let role = null;
+    let keyId = 0;
+    if (type === 10) { role = 'lock'; keyId = Math.trunc(v / 100) % 100; }
+    else if (type === 9) { role = 'key'; keyId = Math.trunc(v / 100) % 100; }
+    else if (type === 11) { role = 'key'; keyId = Math.trunc(v / 10000) % 100; }
+    // KeyId 0 is reported by the validator and cannot pair with anything.
+    if (!role || keyId <= 0) return;
+    const slot = `${keyId}:${role}`;
+    counts[slot] = (counts[slot] || 0) + 1;
+  };
+  for (const row of Array.isArray(raw?.DataMapTanks) ? raw.DataMapTanks : []) {
+    for (const value of (row && Array.isArray(row.Values)) ? row.Values : []) note(value);
+  }
+  for (const name of ['DataObjectPipes', 'DataObjectElevators', 'DataObjectExpandBoxes', 'DataObjectBigBoxes', 'DataObjectWaterFlows']) {
+    for (const owner of (Array.isArray(raw?.[name]) ? raw[name] : [])) {
+      if (!owner || typeof owner !== 'object' || !Array.isArray(owner.ListObjects)) continue;
+      for (const item of owner.ListObjects) note(item && item.Id);
+    }
+  }
+  return counts;
+}
+
 // Checks the Unity DataLevel schema before an in-place export. Draft edits may
 // temporarily lack a paired key or an unfinished mechanic until export.
 function validateMechanicLevel(raw) {
@@ -29,10 +71,13 @@ function validateMechanicLevel(raw) {
     const scale = wrappers.has(type) ? 100000000 : type === 11 ? 1000000 : [12, 14].includes(type) ? 100 : 10000;
     return Math.trunc(Math.abs(value) / scale) % 1000;
   };
+  // Standalone Key / KeyFrog with KeyId 0 would sit in no pair at all; Unity
+  // pairs by KeyId > 0, so say so instead of silently ignoring it.
+  const keyIdWarn = (label, keyId) => {
+    if (Number.isSafeInteger(keyId) && keyId === 0) errors.push(`${label}: chìa cần KeyId > 0 (đang là 0).`);
+  };
   const known = new Set();
   const pieces = new Set();
-  const keys = new Set();
-  const locks = new Set();
   const bombWalls = new Set();
   const pipes = new Map();
   const chests = new Map();
@@ -71,7 +116,6 @@ function validateMechanicLevel(raw) {
         usePieceId(id, label);
         const keyId = digit(v, 100);
         if (keyId === 0) errors.push(`${label}: Lock cần KeyId > 0.`);
-        else locks.add(keyId);
         // Height then Width, one digit each; 0 reads as 1 (DataLevelConvert).
         let other = Math.trunc(v / 10000000);
         const width0 = other % 10; other = Math.trunc(other / 10);
@@ -110,7 +154,9 @@ function validateMechanicLevel(raw) {
         if (!isPiece(digit(v, 10000))) errors.push(`${label}: vật bên trong phải là ếch hoặc thức ăn.`);
         if (digit(v, 1000000) === 0) errors.push(`${label}: số lượt hoặc số lớp phải lớn hơn 0.`);
       }
-      if (type === 9 || type === 11) keys.add(digit(v, type === 9 ? 100 : 10000));
+      // Key and KeyFrog are one role: Unity lets either open a Lock.
+      if (type === 9) keyIdWarn(label, digit(v, 100));
+      if (type === 11) keyIdWarn(label, digit(v, 10000));
       if (type === 13) bombWalls.add(id);
       if (isPiece(type) || wrappers.has(type) || type === 11) content = true;
     }
@@ -132,7 +178,6 @@ function validateMechanicLevel(raw) {
       // KeyId > 0 and one axis only.
       if (Number.isSafeInteger(value) && value > 0 && type === 10) {
         if (digit(value, 100) === 0) errors.push(`${where}: Lock cần KeyId > 0.`);
-        else locks.add(digit(value, 100));
         const size = Math.trunc(value / 10000000);
         const w = size % 10, h = Math.trunc(size / 10) % 10;
         if (w > 1 && h > 1) errors.push(`${where}: Lock chỉ kéo một chiều (${w}×${h}).`);
@@ -140,12 +185,16 @@ function validateMechanicLevel(raw) {
         usePieceId(idOf(value, type), where);
         continue;
       }
-      if (!Number.isSafeInteger(value) || value <= 0 || !(isPiece(type) || wrappers.has(type) || type === 11)) {
+      if (!Number.isSafeInteger(value) || value <= 0 || !(isPiece(type) || wrappers.has(type) || type === 9 || type === 11)) {
         errors.push(`${where}: phải là ếch hoặc thức ăn.`);
         continue;
       }
       usePieceId(idOf(value, type), where);
-      if (markContent) content = true;
+      // A queued Key / KeyFrog is a key role too: Unity's CheckQueued accepts
+      // it, and it is a piece inside the container like any other.
+      if (type === 9) keyIdWarn(where, digit(value, 100));
+      if (type === 11) keyIdWarn(where, digit(value, 10000));
+      if (markContent && type !== 9) content = true;
     }
     return items;
   }
@@ -259,8 +308,25 @@ function validateMechanicLevel(raw) {
     }
   }
 
-  for (const id of keys) if (!locks.has(id)) errors.push(`Chìa KeyId ${id} chưa có ổ tương ứng.`);
-  for (const id of locks) if (!keys.has(id)) errors.push(`Ổ khóa KeyId ${id} chưa có chìa tương ứng.`);
+  // Colour names come from the editor's palette when it is loaded (export runs
+  // in the page); the numbers are always printed, so this is only a label.
+  const palette = typeof COLORS !== 'undefined' && Array.isArray(COLORS) ? COLORS : [];
+  const colorName = (keyId) => {
+    const name = palette[keyId] && palette[keyId].name;
+    return name ? `${name} (${keyId})` : String(keyId);
+  };
+  // One Lock and one key role (Key or KeyFrog) per KeyId, counted the way Unity
+  // pairs them: every board cell and every container queue.
+  const pairCounts = countKeyPairs(raw);
+  const pairKeyIds = [...new Set(Object.keys(pairCounts).map(slot => Number(slot.split(':')[0])))].sort((a, b) => a - b);
+  for (const keyId of pairKeyIds) {
+    const locks = pairCounts[`${keyId}:lock`] || 0;
+    const keys = pairCounts[`${keyId}:key`] || 0;
+    if (!keys) errors.push(`Ổ khóa KeyId ${keyId} (màu ${colorName(keyId)}) chưa có chìa tương ứng — cần đúng một Key hoặc KeyFrog cùng KeyId.`);
+    if (!locks) errors.push(`Chìa KeyId ${keyId} (màu ${colorName(keyId)}) chưa có ổ tương ứng — cần đúng một Lock cùng KeyId.`);
+    if (locks > 1) errors.push(`KeyId ${keyId} (màu ${colorName(keyId)}) đang có ${locks} Lock — mỗi màu chỉ được đúng một.`);
+    if (keys > 1) errors.push(`KeyId ${keyId} (màu ${colorName(keyId)}) đang có ${keys} Key/KeyFrog — mỗi màu chỉ được đúng một.`);
+  }
   for (const [i, group] of arrays.DataConnections.entries()) {
     const ids = group.ListIDObjects;
     if (!Array.isArray(ids) || new Set(ids).size < 2) errors.push(`Nhóm nối ${i + 1} cần ít nhất hai quân khác nhau.`);

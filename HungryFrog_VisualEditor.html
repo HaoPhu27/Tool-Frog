@@ -638,6 +638,15 @@
   .cell.pair-pending::after { box-shadow: inset 0 0 0 3px #facc15, inset 0 0 0 6px #facc1588 !important; }
   .cell.pair-pending .group-num { background: #facc15; }
   .cell.key-focus::after { box-shadow: inset 0 0 0 3px #ffd35c !important; }
+  /* Pair focus: the Lock and its key carry the same KeyId ring and tag. */
+  .cell.pair-focus:not(.key-focus)::after { box-shadow: inset 0 0 0 2px #ffd35c99 !important; }
+  .cell .keytag { letter-spacing: .3px; }
+  .card .pair-chip {
+    display: inline-block; width: 10px; height: 10px; border-radius: 3px;
+    margin-right: 5px; vertical-align: middle; border: 1px solid #ffffff55;
+  }
+  .card .pair-line { font-size: 12px; padding: 1px 0; color: #dbe7ef; }
+  .card .pair-line b.warn, .card .val.warn { color: #ffb86b; }
   .cell .paramtag.layers {
     color: #eaf6ff; background: #123a55e6; border: 1px solid #7cc4f0aa;
   }
@@ -1029,6 +1038,48 @@ window.UNITY_MECHANIC_ART = {
 for (const [alias, key] of Object.entries({"FrogHidden": "hidden", "FoodHidden": "hidden", "frogHidden": "hidden", "foodHidden": "hidden", "bigbox": "bigBox", "bombGroup": "bombWallBomb", "keyNormal": "key"})) {
   window.UNITY_MECHANIC_ART[alias] = window.UNITY_MECHANIC_ART[key];
 }
+/**
+ * Counts Lock / Key roles per KeyId in one raw level, as Unity pairs them:
+ * a Lock is the 'lock' role, Key (9) and KeyFrog (11) are both the 'key' role,
+ * and Unity only checks that each KeyId occurs on both sides. Board cells and
+ * every ListObjects queue (pipe, elevator, chest, BigBox, WaterFlow) count.
+ * A multi-cell Lock is one value on its anchor, so it counts once.
+ *
+ * Pure and shared: the editor's commit / verifyEdit guard imports it as the
+ * same function that powers the export checks below.
+ *
+ * Returns { `KeyId:role`: count } with only non-zero counts, e.g.
+ * { '3:lock': 2, '3:key': 1 }; an unreadable value, and one whose KeyId is 0
+ * (reported separately, it cannot pair), is skipped.
+ */
+function countKeyPairs(raw) {
+  const counts = {};
+  const note = (value) => {
+    const v = Number(value);
+    if (!Number.isSafeInteger(v) || v <= 0) return;
+    const type = Math.trunc(v % 100);
+    let role = null;
+    let keyId = 0;
+    if (type === 10) { role = 'lock'; keyId = Math.trunc(v / 100) % 100; }
+    else if (type === 9) { role = 'key'; keyId = Math.trunc(v / 100) % 100; }
+    else if (type === 11) { role = 'key'; keyId = Math.trunc(v / 10000) % 100; }
+    // KeyId 0 is reported by the validator and cannot pair with anything.
+    if (!role || keyId <= 0) return;
+    const slot = `${keyId}:${role}`;
+    counts[slot] = (counts[slot] || 0) + 1;
+  };
+  for (const row of Array.isArray(raw?.DataMapTanks) ? raw.DataMapTanks : []) {
+    for (const value of (row && Array.isArray(row.Values)) ? row.Values : []) note(value);
+  }
+  for (const name of ['DataObjectPipes', 'DataObjectElevators', 'DataObjectExpandBoxes', 'DataObjectBigBoxes', 'DataObjectWaterFlows']) {
+    for (const owner of (Array.isArray(raw?.[name]) ? raw[name] : [])) {
+      if (!owner || typeof owner !== 'object' || !Array.isArray(owner.ListObjects)) continue;
+      for (const item of owner.ListObjects) note(item && item.Id);
+    }
+  }
+  return counts;
+}
+
 // Checks the Unity DataLevel schema before an in-place export. Draft edits may
 // temporarily lack a paired key or an unfinished mechanic until export.
 function validateMechanicLevel(raw) {
@@ -1060,10 +1111,13 @@ function validateMechanicLevel(raw) {
     const scale = wrappers.has(type) ? 100000000 : type === 11 ? 1000000 : [12, 14].includes(type) ? 100 : 10000;
     return Math.trunc(Math.abs(value) / scale) % 1000;
   };
+  // Standalone Key / KeyFrog with KeyId 0 would sit in no pair at all; Unity
+  // pairs by KeyId > 0, so say so instead of silently ignoring it.
+  const keyIdWarn = (label, keyId) => {
+    if (Number.isSafeInteger(keyId) && keyId === 0) errors.push(`${label}: chìa cần KeyId > 0 (đang là 0).`);
+  };
   const known = new Set();
   const pieces = new Set();
-  const keys = new Set();
-  const locks = new Set();
   const bombWalls = new Set();
   const pipes = new Map();
   const chests = new Map();
@@ -1102,7 +1156,6 @@ function validateMechanicLevel(raw) {
         usePieceId(id, label);
         const keyId = digit(v, 100);
         if (keyId === 0) errors.push(`${label}: Lock cần KeyId > 0.`);
-        else locks.add(keyId);
         // Height then Width, one digit each; 0 reads as 1 (DataLevelConvert).
         let other = Math.trunc(v / 10000000);
         const width0 = other % 10; other = Math.trunc(other / 10);
@@ -1141,7 +1194,9 @@ function validateMechanicLevel(raw) {
         if (!isPiece(digit(v, 10000))) errors.push(`${label}: vật bên trong phải là ếch hoặc thức ăn.`);
         if (digit(v, 1000000) === 0) errors.push(`${label}: số lượt hoặc số lớp phải lớn hơn 0.`);
       }
-      if (type === 9 || type === 11) keys.add(digit(v, type === 9 ? 100 : 10000));
+      // Key and KeyFrog are one role: Unity lets either open a Lock.
+      if (type === 9) keyIdWarn(label, digit(v, 100));
+      if (type === 11) keyIdWarn(label, digit(v, 10000));
       if (type === 13) bombWalls.add(id);
       if (isPiece(type) || wrappers.has(type) || type === 11) content = true;
     }
@@ -1163,7 +1218,6 @@ function validateMechanicLevel(raw) {
       // KeyId > 0 and one axis only.
       if (Number.isSafeInteger(value) && value > 0 && type === 10) {
         if (digit(value, 100) === 0) errors.push(`${where}: Lock cần KeyId > 0.`);
-        else locks.add(digit(value, 100));
         const size = Math.trunc(value / 10000000);
         const w = size % 10, h = Math.trunc(size / 10) % 10;
         if (w > 1 && h > 1) errors.push(`${where}: Lock chỉ kéo một chiều (${w}×${h}).`);
@@ -1171,12 +1225,16 @@ function validateMechanicLevel(raw) {
         usePieceId(idOf(value, type), where);
         continue;
       }
-      if (!Number.isSafeInteger(value) || value <= 0 || !(isPiece(type) || wrappers.has(type) || type === 11)) {
+      if (!Number.isSafeInteger(value) || value <= 0 || !(isPiece(type) || wrappers.has(type) || type === 9 || type === 11)) {
         errors.push(`${where}: phải là ếch hoặc thức ăn.`);
         continue;
       }
       usePieceId(idOf(value, type), where);
-      if (markContent) content = true;
+      // A queued Key / KeyFrog is a key role too: Unity's CheckQueued accepts
+      // it, and it is a piece inside the container like any other.
+      if (type === 9) keyIdWarn(where, digit(value, 100));
+      if (type === 11) keyIdWarn(where, digit(value, 10000));
+      if (markContent && type !== 9) content = true;
     }
     return items;
   }
@@ -1290,8 +1348,25 @@ function validateMechanicLevel(raw) {
     }
   }
 
-  for (const id of keys) if (!locks.has(id)) errors.push(`Chìa KeyId ${id} chưa có ổ tương ứng.`);
-  for (const id of locks) if (!keys.has(id)) errors.push(`Ổ khóa KeyId ${id} chưa có chìa tương ứng.`);
+  // Colour names come from the editor's palette when it is loaded (export runs
+  // in the page); the numbers are always printed, so this is only a label.
+  const palette = typeof COLORS !== 'undefined' && Array.isArray(COLORS) ? COLORS : [];
+  const colorName = (keyId) => {
+    const name = palette[keyId] && palette[keyId].name;
+    return name ? `${name} (${keyId})` : String(keyId);
+  };
+  // One Lock and one key role (Key or KeyFrog) per KeyId, counted the way Unity
+  // pairs them: every board cell and every container queue.
+  const pairCounts = countKeyPairs(raw);
+  const pairKeyIds = [...new Set(Object.keys(pairCounts).map(slot => Number(slot.split(':')[0])))].sort((a, b) => a - b);
+  for (const keyId of pairKeyIds) {
+    const locks = pairCounts[`${keyId}:lock`] || 0;
+    const keys = pairCounts[`${keyId}:key`] || 0;
+    if (!keys) errors.push(`Ổ khóa KeyId ${keyId} (màu ${colorName(keyId)}) chưa có chìa tương ứng — cần đúng một Key hoặc KeyFrog cùng KeyId.`);
+    if (!locks) errors.push(`Chìa KeyId ${keyId} (màu ${colorName(keyId)}) chưa có ổ tương ứng — cần đúng một Lock cùng KeyId.`);
+    if (locks > 1) errors.push(`KeyId ${keyId} (màu ${colorName(keyId)}) đang có ${locks} Lock — mỗi màu chỉ được đúng một.`);
+    if (keys > 1) errors.push(`KeyId ${keyId} (màu ${colorName(keyId)}) đang có ${keys} Key/KeyFrog — mỗi màu chỉ được đúng một.`);
+  }
   for (const [i, group] of arrays.DataConnections.entries()) {
     const ids = group.ListIDObjects;
     if (!Array.isArray(ids) || new Set(ids).size < 2) errors.push(`Nhóm nối ${i + 1} cần ít nhất hai quân khác nhau.`);
@@ -1508,6 +1583,7 @@ const P = {
     }
     // A Lock has no colour of its own: "colour k" on its axis means KeyId k.
     if (m === TYPE.Lock) { const u = P.unpackLock(v); return P.packLock(color, u.width, u.height, u.id); }
+    if (m === TYPE.Key) { const u = P.unpackKey(v); return P.packKey(color, u.id); }
     if (m === TYPE.KeyNormal) { const u = P.unpackKeyNormal(v); return P.packKeyNormal(u.keyId, color, u.id); }
     return v;
   },
@@ -1978,6 +2054,8 @@ function commit(doc, label, fn, opts = {}) {
   try {
     fn(doc);
     syncRawGrid(doc);
+    // Pair uniqueness holds even for forced region edits: it is a data rule.
+    verifyPairs(before, doc);
     verifyEdit(before, doc, opts);
   } catch (error) {
     doc.grid = before.grid;
@@ -2149,6 +2227,46 @@ function verifyEdit(before, doc, opts = {}) {
     const entries = new Set((doc.raw[key] || []).map((o) => Number(o && o.ID)));
     for (const id of afterCells) if (beforeCells.has(id) && !entries.has(id)) {
       throw new Error(`${key} entry #${id} would be lost while its cell remains.`);
+    }
+  }
+}
+
+/* ── Lock / Key pairs: one of each role per KeyId ──────────────────
+ * Unity pairs by the numeric KeyId only (Key and KeyFrog are one key role),
+ * so a second Lock or a second key on the same KeyId can never be opened as a
+ * pair. Half a pair is fine while editing; the export is what demands both.
+ */
+const keyPairCounts = typeof countKeyPairs === 'function' ? countKeyPairs : () => ({});
+
+/** KeyId carrying one role of a cell / queued item, or null. Counted even
+ *  when the KeyId is 0 so such a value is never mistaken for a plain piece. */
+function pairRefOf(value) {
+  const v = Number(value);
+  if (!Number.isSafeInteger(v) || v <= 0) return null;
+  const type = P.mechanic(v);
+  const keyId = type === TYPE.Lock ? P.unpackLock(v).keyId
+    : type === TYPE.Key ? P.unpackKey(v).keyId
+    : type === TYPE.KeyNormal ? P.unpackKeyNormal(v).keyId : 0;
+  if (type !== TYPE.Lock && type !== TYPE.Key && type !== TYPE.KeyNormal) return null;
+  return { keyId, role: type === TYPE.Lock ? 'lock' : 'key' };
+}
+
+const pairLabel = (ref) => (ref.role === 'lock' ? `Lock KeyId ${ref.keyId}` : `chìa KeyId ${ref.keyId}`);
+
+/**
+ * Refuses an edit that pushes one KeyId + role above one pair. A count that was
+ * already invalid (an imported file, or the other half of a pair) may be edited
+ * as long as it does not grow, so existing levels stay repairable. Called for
+ * every commit regardless of `force`.
+ */
+function verifyPairs(before, doc) {
+  const prev = keyPairCounts(before.raw);
+  const next = keyPairCounts(doc.raw);
+  for (const slot of Object.keys(next)) {
+    const [keyId, role] = slot.split(':');
+    const was = prev[slot] || 0;
+    if (next[slot] > 1 && next[slot] > was) {
+      throw new Error(`KeyId ${keyId} đã có ${pairLabel({ keyId: Number(keyId), role })} — mỗi màu chỉ một cặp; hãy chọn màu khác.`);
     }
   }
 }
@@ -2798,6 +2916,15 @@ function placeTool(doc, tool, c, r, color, options = {}) {
   }
   const prev = getCell(doc, c, r);
   if (tool.kind === 'key' && prev !== TYPE.Empty) throw new Error('Ô đặt Key phải để trống.');
+  // One key opens one Lock: a KeyId that already has a Lock still gets its key,
+  // and a KeyId with neither starts a half pair. A KeyId that already has its
+  // Key is refused here with a pair message instead of the raw guard error.
+  if (tool.kind === 'key') {
+    const keyId = Number(options.keyId ?? color);
+    if (keyId > 0 && (keyPairCounts(doc.raw)[`${keyId}:key`] || 0) > 0) {
+      throw new Error(`${pairLabel({ keyId, role: 'key' })} đã có — mỗi màu chỉ một cặp (chọn màu khác).`);
+    }
+  }
   // A Lock's extra cells are Empty in the data but reserved: never paint there.
   if (isLockChild(doc, c, r)) throw new Error(`(${c},${r}) is part of a Lock — edit the Lock at its anchor instead.`);
   // A Lock anchored here (Key on a Lock, Key on food, …) is a standalone
@@ -2957,10 +3084,16 @@ function moveCell(doc, from, to) {
   return true;
 }
 
-/** Recolors a single cell (keeps ID and wrapper parameters). */
+/** Recolors a single cell (keeps ID and wrapper parameters).
+ *  A standalone Key / Lock has no piece anywhere holding its colour: the swatch
+ *  would be its KeyId, and KeyId 0 cannot pair, so that is refused. A KeyFrog
+ *  is a frog, so its colour is the frog's paint — colour 0 is allowed. */
 function recolorCell(doc, c, r, color) {
   const v = getCell(doc, c, r);
-  if (P.color(v) < 0) return false;
+  const m = P.mechanic(v);
+  // Only a standalone Key / Lock takes its KeyId from the swatch; a KeyFrog
+  // keeps its KeyId and the swatch repaints the frog instead.
+  if ((m === TYPE.Key || m === TYPE.Lock) && color === 0) return false;
   const nv = P.withColor(v, color);
   if (nv === v) return false;
   setCell(doc, c, r, nv);
@@ -3113,7 +3246,7 @@ function renderPalettes() {
       renderPalettes();
       renderInspector();
       // A Lock is keyed by colour: a new swatch is a new KeyId on the board.
-      if (state.tool.key === 'lock' || state.tool.key === 'key') renderBoard();
+      if (state.tool.key === 'lock' || state.tool.key === 'key') { renderLockSizes(); renderBoard(); }
     });
     sw.appendChild(b);
   }
@@ -3154,8 +3287,14 @@ function renderLockSizes() {
     const shape = state.tool.key === 'lock'
       ? `Lock tối đa ${LOCK_MAX} ô một chiều · `
       : 'Key luôn 1×1 · ';
+    // The swatch is the KeyId: say what the pair for it looks like right now.
+    const d = doc();
+    const counts = d ? keyPairCounts(d.raw) : {};
+    const pair = state.color > 0
+      ? `🔒 ${counts[`${state.color}:lock`] || 0} · 🗝 ${counts[`${state.color}:key`] || 0}`
+      : '';
     hint.textContent = state.color > 0
-      ? `${shape}KeyId ${state.color} (${name})`
+      ? `${shape}KeyId ${state.color} (${name}) · cặp hiện tại ${pair} — mỗi màu đúng một Lock và một chìa`
       : `Không đặt được: màu ${state.color} cho KeyId 0. Unity yêu cầu KeyId > 0 — chọn màu có ID khác 0.`;
   }
 }
@@ -3400,6 +3539,10 @@ function renderBoard() {
   // Colour pair focus: resolved once per render, applied to every cell below.
   const cf = colorFocusInfo(d);
   board.classList.toggle('has-color-focus', Boolean(cf));
+  // Selecting a Lock or a Key rings its partner too, so a pair reads as one.
+  const selValue = state.selection && !state.selection.overlay && state.selection.record == null
+    ? getCell(d, state.selection.c, state.selection.r) : null;
+  const pairFocus = selValue != null && pairRefOf(selValue) ? pairRefOf(selValue).keyId : null;
 
   // Pass 1: resolve every mechanic so each cell can see its 4 neighbours.
   const mech = [];
@@ -3492,9 +3635,11 @@ function renderBoard() {
         cell.classList.add('connect-ok');
       }
 
-      // Lock/Key KeyId focus: every piece sharing the focused KeyId lights up.
+      // Lock/Key pair focus: the focused KeyId (or the pair of the selected
+      // Lock / Key) rings the Lock and its key, which always share one colour.
       const cellKeyId = keyIdOf(v);
       if (state.keyFocus != null && cellKeyId === state.keyFocus) cell.classList.add('key-focus');
+      if (pairFocus != null && cellKeyId === pairFocus) cell.classList.add('pair-focus');
 
       // A Lock stretches over its reserved cells; the one on its anchor draws
       // the sprite. The extra cells stay empty in the data and are not painted.
@@ -4558,7 +4703,9 @@ function renderCellCard(d, c, r, part) {
   if (m === TYPE.Lock && part !== 'mechanic') {
     const u = P.unpackLock(v);
     card.appendChild(selectField('Màu chìa (KeyId)', COLORS.map(color => `${color.name} · ${color.id}`), u.keyId, (keyId) => {
-      apply('Change KeyId', () => recolorCell(d, c, r, keyId));
+      // Colour alone is shared: moving the KeyId needs a free KeyId, so the
+      // pair card's button does that atomically instead.
+      if (keyId !== u.keyId) toast('Đổi KeyId của ổ phải đổi cả cặp — dùng nút "Đổi màu cả cặp" bên dưới.', true);
       render();
     }));
   }
@@ -4656,39 +4803,22 @@ function renderCellCard(d, c, r, part) {
   }
 
   if (m === TYPE.Key) {
-    const u = P.unpackKey(v);
-    const wrap = el('div', 'field');
-    wrap.appendChild(el('label', '', 'KeyId'));
-    const inp = el('input'); inp.type = 'number'; inp.min = 1; inp.max = 99; inp.value = u.keyId;
-    inp.addEventListener('change', () => {
-      const k = Math.max(1, Math.min(99, Math.trunc(Number(inp.value) || 1)));
-      apply('Change KeyId', () => { setCell(d, c, r, P.packKey(k, u.id)); syncRawGrid(d); });
-      render();
-    });
-    wrap.appendChild(inp);
-    card.appendChild(wrap);
+    // The KeyId is the pair link: show it, and change it for both halves from
+    // the pair card instead of letting one half drift to another colour.
+    card.appendChild(el('div', 'field',
+      `<label>KeyId</label><span class="val">${keyIdOf(v)} · ${COLORS[keyIdOf(v)]?.name ?? '—'}</span>`));
   }
 
   if (m === TYPE.KeyNormal) {
-    const u = P.unpackKeyNormal(v);
-    const wrap = el('div', 'field');
-    wrap.appendChild(el('label', '', 'KeyId'));
-    const inp = el('input'); inp.type = 'number'; inp.min = 1; inp.max = 99; inp.value = u.keyId;
-    inp.addEventListener('change', () => {
-      const k = Math.max(1, Math.min(99, Math.trunc(Number(inp.value) || 1)));
-      apply('Change KeyId', () => { setCell(d, c, r, P.packKeyNormal(k, u.color, u.id)); syncRawGrid(d); });
-      render();
-    });
-    wrap.appendChild(inp);
-    card.appendChild(wrap);
+    // A KeyFrog carries a piece colour AND a KeyId: the colour stays a normal
+    // piece colour above, the KeyId is the pair link below.
+    card.appendChild(el('div', 'field',
+      `<label>KeyId</label><span class="val">${keyIdOf(v)} · ${COLORS[keyIdOf(v)]?.name ?? '—'}</span>`));
   }
 
-  // ── Lock & Key as one group: a lock may cover a whole row ──
-  // The KeyId is the only link between a Key and its Locks, so the panel shows
-  // how many of each exist, lets every one of them be set at once, and can
-  // stamp a single KeyId across a whole row of Locks.
+  // ── The pair: one Lock and one key (Key or KeyFrog) per KeyId ──
   if (m === TYPE.Key || m === TYPE.Lock || m === TYPE.KeyNormal) {
-    card.appendChild(keyGroupCard(d, c, r, v));
+    card.appendChild(keyPairCard(d, c, r, v));
   }
 
   if (m === TYPE.BombWall) {
@@ -4762,18 +4892,10 @@ function lockCard(d, c, r, v) {
   const box = el('div', 'card');
   box.appendChild(el('div', 'group-label', `Lock #${u.id} · ${u.width}×${u.height}`));
 
-  const keyWrap = el('div', 'field');
-  keyWrap.appendChild(el('label', '', 'KeyId (chìa cùng số)'));
-  const keyInp = el('input');
-  keyInp.type = 'number'; keyInp.min = 1; keyInp.max = 99; keyInp.value = u.keyId;
-  keyInp.title = 'Lock mở bằng chìa / KeyFrog có cùng KeyId';
-  keyInp.addEventListener('change', () => {
-    const k = Math.max(1, Math.min(99, Math.trunc(Number(keyInp.value) || 1)));
-    apply('Change KeyId', () => { setCell(d, c, r, P.packLock(k, u.width, u.height, u.id)); syncRawGrid(d); });
-    render();
-  });
-  keyWrap.appendChild(keyInp);
-  box.appendChild(keyWrap);
+  // The KeyId is the pair: it is shown here and changed for the whole pair
+  // (Lock + key) by the pair card's button, never one half alone.
+  box.appendChild(el('div', 'field',
+    `<label>KeyId (chìa cùng số)</label><span class="val">${u.keyId} · ${COLORS[u.keyId]?.name ?? '—'}</span>`));
 
   // Both axes only offer the shapes the editor authors: N along the picked
   // axis up to LOCK_MAX, with the other axis pinned to 1. An imported Lock
@@ -4847,7 +4969,8 @@ function lockCard(d, c, r, v) {
   return box;
 }
 
-/** Every Key / Lock / KeyFrog on the board, grouped by the KeyId they carry. */
+/** Every Lock / Key / KeyFrog on the board, grouped by KeyId. A multi-cell
+ *  Lock is one anchor, so it is listed once. */
 function keyGroups(d) {
   const { rows, cols } = gridSize(d.grid);
   const byId = new Map();
@@ -4868,6 +4991,37 @@ function keyGroups(d) {
   return byId;
 }
 
+/** Every queued Lock / Key / KeyFrog of raw, with where it sits. `piece` is the
+ *  value the editor would show for it, so a KeyFrog resolves like one. */
+function keyQueuesOf(raw) {
+  const out = [];
+  for (const key of QUEUE_KEYS) {
+    for (const owner of (raw && raw[key]) || []) {
+      if (!owner || !Array.isArray(owner.ListObjects)) continue;
+      for (const item of owner.ListObjects) {
+        if (!item || pairRefOf(item.Id) == null) continue;
+        const type = P.mechanic(Number(item.Id));
+        out.push({ key, owner, item, type, keyId: pairRefOf(item.Id).keyId });
+      }
+    }
+  }
+  return out;
+}
+
+/** Rewrites the KeyId on a queued Key / Lock / KeyFrog, keeping its piece
+ *  colour (KeyFrog) or Lock shape/ID exactly as they were. */
+function setQueuedKeyIdAt(item, value, keyId) {
+  const m = P.mechanic(Number(value));
+  if (m === TYPE.Key) item.Id = P.packKey(keyId, P.unpackKey(value).id);
+  else if (m === TYPE.Lock) {
+    const u = P.unpackLock(value);
+    item.Id = P.packLock(keyId, u.width, u.height, u.id);
+  } else if (m === TYPE.KeyNormal) {
+    const u = P.unpackKeyNormal(value);
+    item.Id = P.packKeyNormal(keyId, u.color, u.id);
+  }
+}
+
 /** Rewrites the KeyId on an already-placed Key / Lock / KeyFrog cell. */
 function setKeyIdAt(d, c, r, keyId) {
   const v = getCell(d, c, r);
@@ -4885,174 +5039,156 @@ function setKeyIdAt(d, c, r, keyId) {
 }
 
 /**
- * Lock & Key panel for the selected cell.
+ * The Lock & Key pair of the selected cell, as one compact card.
  *
- * A "lock row" is the Unity pattern where one Key opens several Locks sitting
- * side by side. The row scan below takes the selection's row, finds every cell
- * in it that can hold a Lock, and stamps them all with one KeyId — the shape
- * the level is authored in, without editing each Lock by hand.
+ * Unity pairs by the numeric KeyId and lets Key or KeyFrog open the Lock, so a
+ * KeyId is exactly one pair: one Lock and one key role. A partner waiting in a
+ * container queue counts like one on the board, so the counts, the status and
+ * the quick-add all read countKeyPairs rather than the board alone. The card
+ * marks the partner on the board (existing keyFocus) and only changes the pair
+ * together — recolouring every half, queued ones included, is one atomic edit,
+ * and the commit guard refuses a KeyId that would end up with two of anything.
  */
-function keyGroupCard(d, c, r, v) {
-  const m = P.mechanic(v);
+function keyPairCard(d, c, r, v) {
   const keyId = keyIdOf(v);
-  const groups = keyGroups(d);
-  const group = groups.get(keyId);
+  const role = P.mechanic(v) === TYPE.Lock ? 'lock' : 'key';
+  const group = keyGroups(d).get(keyId) || { keyId, keys: [], locks: [], keyFrogs: [] };
+  const queued = keyQueuesOf(d.raw).filter(q => q.keyId === keyId);
+  // Everything the KeyId carries, board and queues, the way Unity counts it.
+  const counts = keyPairCounts(d.raw);
+  const total = { lock: counts[`${keyId}:lock`] || 0, key: counts[`${keyId}:key`] || 0 };
+  // Key and KeyFrog are one role to Unity: either opens the Lock.
+  const keys = [...group.keys, ...group.keyFrogs];
+  const lock = group.locks[0] || null;
+  const key = keys[0] || null;
+  const extra = { locks: Math.max(0, total.lock - 1), keys: Math.max(0, total.key - 1) };
+  const complete = total.lock === 1 && total.key === 1;
+  const color = COLORS[keyId];
+  const name = color?.name || `#${keyId}`;
+  const where = (cell) => `(${cell.c}, ${cell.r})`;
+  // A half that exists but is off board still shows, as a placeholder.
+  const slotText = (cell, n, what) => (cell ? where(cell) : n ? `⏳ ${n} ${what} trong hàng chờ` : '—');
+
   const box = el('div', 'card');
-  box.appendChild(el('div', 'group-label', `Nhóm khóa · KeyId ${keyId}`));
+  const head = el('div', 'group-label', 'Cặp khóa · chìa');
+  if (color) {
+    const chip = el('i', 'pair-chip');
+    chip.style.background = color.hex;
+    head.appendChild(chip);
+  }
+  head.appendChild(el('span', '', `KeyId ${keyId} · ${name}`));
+  box.appendChild(head);
 
-  if (group) {
-    box.appendChild(el('div', 'field',
-      `<label>Trong nhóm</label><span class="val">${group.keys.length} chìa · ${group.locks.length} ổ`
-      + `${group.keyFrogs.length ? ` · ${group.keyFrogs.length} KeyFrog` : ''}</span>`));
-    if (!group.keys.length && !group.keyFrogs.length) {
-      box.appendChild(el('div', '', '<span class="muted" style="font-size:11px">⚠ Chưa có chìa nào mang KeyId này — ổ khóa sẽ không mở được.</span>'));
-    } else if (!group.locks.length) {
-      box.appendChild(el('div', '', '<span class="muted" style="font-size:11px">⚠ Chưa có ổ khóa nào mang KeyId này.</span>'));
-    }
+  // Any duplicate makes the pair invalid, even when both roles are present.
+  const status = extra.locks || extra.keys ? '⚠ Trùng — chỉ được một mỗi vai trò'
+    : !total.lock ? '⚠ Thiếu ổ khóa'
+      : !total.key ? '⚠ Thiếu chìa' : '✓ Đủ cặp';
+  box.appendChild(el('div', 'field',
+    `<label>Trạng thái thật</label><span class="val${complete ? '' : ' warn'}">${status}</span>`));
+  const keyFrogQueued = queued.filter(q => q.type === TYPE.KeyNormal).length;
+  const line = (icon, cell, n, what) => el('div', 'pair-line',
+    `${icon} ${slotText(cell, n, what)}${n > 1 ? ` <b class="warn">${n} — thừa</b>` : ''}`);
+  box.appendChild(line('🔒', lock, total.lock, 'ổ'));
+  box.appendChild(line(group.keyFrogs.length || keyFrogQueued ? '🗝🐸' : '🗝', key, total.key, 'chìa'));
+  if (!complete && !extra.locks && !extra.keys) {
+    box.appendChild(el('div', '', '<span class="muted" style="font-size:11px">Unity cần đúng một Lock và một Key (hoặc KeyFrog) cùng KeyId — export sẽ chặn cho tới khi đủ.</span>'));
+  }
+  if (extra.locks || extra.keys) {
+    box.appendChild(el('div', '', `<span class="muted" style="font-size:11px">Có ${extra.locks ? `${total.lock} ổ khóa` : `${total.key} chìa`} cùng KeyId (tính cả hàng chờ) — Unity chỉ ghép được một cặp. Hãy đổi màu cho bớt trước khi export.</span>`));
   }
 
-  const setWrap = el('div', 'field');
-  setWrap.appendChild(el('label', '', 'Đổi KeyId cả nhóm'));
-  const setInp = el('input');
-  setInp.type = 'number'; setInp.min = 1; setInp.max = 99; setInp.value = keyId;
-  setInp.title = 'Đổi KeyId cho mọi chìa và ổ trong nhóm này cùng lúc';
-  setInp.addEventListener('change', () => {
-    const next = Math.max(1, Math.min(99, Math.trunc(Number(setInp.value) || 1)));
-    if (next === keyId) return;
-    const cells = group ? [...group.keys, ...group.locks, ...group.keyFrogs] : [{ c, r }];
-    apply('Đổi KeyId cả nhóm', () => {
-      for (const cell of cells) setKeyIdAt(d, cell.c, cell.r, next);
-      syncRawGrid(d);
-    });
-    state.keyFocus = next;
-    render();
-  });
-  setWrap.appendChild(setInp);
-  box.appendChild(setWrap);
-
-  // ── Row scan: one KeyId across a whole row of locks ──
-  const { cols } = gridSize(d.grid);
-  const rowCells = [];
-  for (let cc = 0; cc < cols; cc++) {
-    const cv = cc < d.grid[r].length ? d.grid[r][cc] : TYPE.Empty;
-    const cm = P.mechanic(cv);
-    if (cm === TYPE.Lock || cm === TYPE.Key || cm === TYPE.KeyNormal || cm === TYPE.Empty) rowCells.push(cc);
-  }
-  const rowLocks = [];
-  for (let cc = 0; cc < cols; cc++) {
-    const cv = cc < d.grid[r].length ? d.grid[r][cc] : TYPE.Empty;
-    if (P.mechanic(cv) === TYPE.Lock) rowLocks.push(cc);
-  }
-  const scanWrap = el('div', 'card');
-  scanWrap.style.margin = '6px 0 0';
-  scanWrap.appendChild(el('div', 'group-label', `Quét hàng ${r}`));
-  scanWrap.appendChild(el('div', '',
-    `<span class="muted" style="font-size:11px">Hàng ${r} có ${rowLocks.length} ổ khóa`
-    + `${rowLocks.length ? ` ở cột ${rowLocks.join(', ')}` : ''}.</span>`));
-
-  const rangeWrap = el('div', 'field');
-  rangeWrap.appendChild(el('label', '', 'Từ cột → đến cột'));
-  const from = el('input'); from.type = 'number'; from.min = 0; from.max = Math.max(0, cols - 1); from.value = 0;
-  const to = el('input'); to.type = 'number'; to.min = 0; to.max = Math.max(0, cols - 1); to.value = Math.max(0, cols - 1);
-  for (const inp of [from, to]) { inp.style.width = '52px'; }
-  rangeWrap.appendChild(from);
-  rangeWrap.appendChild(el('span', 'muted', '→'));
-  rangeWrap.appendChild(to);
-  scanWrap.appendChild(rangeWrap);
-
-  const stampKey = el('div', 'field');
-  stampKey.appendChild(el('label', '', 'KeyId áp dụng'));
-  const stampInp = el('input');
-  stampInp.type = 'number'; stampInp.min = 1; stampInp.max = 99; stampInp.value = keyId;
-  stampKey.appendChild(stampInp);
-  scanWrap.appendChild(stampKey);
-
-  const btns = el('div', 'row-btns');
-  scanWrap.appendChild(btns);
-
-  const colRange = () => {
-    const a = Math.max(0, Math.min(Number(from.value) || 0, Number(to.value) || 0));
-    const b = Math.min(cols - 1, Math.max(Number(from.value) || 0, Number(to.value) || 0));
-    return [a, b];
-  };
-
-  // Stamp: every Lock in the column range takes this KeyId.
-  const stampLocks = el('button', 'primary', '🔒 Gán KeyId cho ổ khóa');
-  stampLocks.type = 'button';
-  stampLocks.title = 'Mọi ổ khóa nằm trong khoảng cột của hàng này nhận cùng một KeyId';
-  stampLocks.addEventListener('click', () => {
-    const [a, b] = colRange();
-    const kid = Math.max(1, Math.min(99, Math.trunc(Number(stampInp.value) || 1)));
-    const targets = [];
-    for (let cc = a; cc <= b; cc++) {
-      const cv = cc < d.grid[r].length ? d.grid[r][cc] : TYPE.Empty;
-      if (P.mechanic(cv) === TYPE.Lock) targets.push(cc);
-    }
-    if (!targets.length) { toast(`Hàng ${r}, cột ${a}–${b}: không có ổ khóa nào.`, true); return; }
-    apply(`Gán KeyId ${kid} cho ${targets.length} ổ ở hàng ${r}`, () => {
-      for (const cc of targets) setKeyIdAt(d, cc, r, kid);
-      syncRawGrid(d);
-    });
-    state.keyFocus = kid;
-    toast(`Đã gán KeyId ${kid} cho ${targets.length} ổ khóa ở hàng ${r}`);
-    render();
-  });
-  btns.appendChild(stampLocks);
-
-  // A lock row is one Nx1 Lock, so the range becomes a single barrier instead
-  // of one Lock per cell. Every cell it covers must be Empty; nothing is lost.
-  const fillLocks = el('button', '', '＋ Tạo rào khóa cho khoảng cột');
-  fillLocks.type = 'button';
-  fillLocks.title = 'Đặt một ổ khóa Nx1 trải hết khoảng cột (mọi ô phải trống), cùng một KeyId';
-  fillLocks.addEventListener('click', () => {
-    const [a, b] = colRange();
-    const kid = Math.max(1, Math.min(99, Math.trunc(Number(stampInp.value) || 1)));
-    const w = b - a + 1;
-    if (w > LOCK_MAX) { toast(`Một ổ khóa dài tối đa ${LOCK_MAX} ô — hãy chia thành nhiều rào.`, true); return; }
-    const blocker = lockFootprintBlocker(d, a, r, w, 1);
-    if (blocker) { toast(blocker, true); return; }
-    apply(`Tạo rào khóa ${w}×1 ở hàng ${r}`, () => placeLock(d, a, r, kid, { width: w, height: 1 }));
-    state.keyFocus = kid;
-    toast(`Đã tạo rào khóa KeyId ${kid} ở hàng ${r}, cột ${a}–${b}`);
-    render();
-  });
-  btns.appendChild(fillLocks);
-
-  // Focus: highlight every cell in this group on the board.
-  const focusBtn = el('button', state.keyFocus === keyId ? 'primary' : '',
-    state.keyFocus === keyId ? '🔆 Đang làm nổi' : '🔆 Làm nổi nhóm này');
+  // Selecting either half shows the other: keyFocus is the existing board ring.
+  const partner = role === 'lock' ? key : lock;
+  const btnRow = el('div', 'row-btns');
+  const focusBtn = el('button', state.keyFocus === keyId ? 'primary' : '', '🔆 Làm nổi cặp');
   focusBtn.type = 'button';
-  focusBtn.title = 'Tô sáng mọi chìa và ổ khóa cùng KeyId trên bàn';
+  focusBtn.title = 'Tô sáng Lock và chìa cùng KeyId trên bàn';
   focusBtn.addEventListener('click', () => {
     state.keyFocus = state.keyFocus === keyId ? null : keyId;
     render();
   });
-  btns.appendChild(focusBtn);
-
-  // A key that has appeared here but has no lock yet can be created in this row.
-  if (m === TYPE.Lock) {
-    const pairKey = el('button', '', '🗝 Tạo chìa cho hàng này');
-    pairKey.type = 'button';
-    pairKey.title = `Đặt một chìa KeyId ${keyId} vào ô trống đầu tiên của hàng ${r}`;
-    pairKey.addEventListener('click', () => {
-      let slot = -1;
-      for (let cc = 0; cc < cols; cc++) {
-        const cv = cc < d.grid[r].length ? d.grid[r][cc] : TYPE.Empty;
-        if (P.mechanic(cv) === TYPE.Empty && !isLockChild(d, cc, r)) { slot = cc; break; }
-      }
-      if (slot < 0) { toast(`Hàng ${r} không còn ô trống cho chìa.`, true); return; }
-      apply(`Tạo chìa KeyId ${keyId}`, () => {
-        placeTool(d, TOOL_BY_KEY.key, slot, r, state.color, { keyId });
-        syncRawGrid(d);
-      });
+  btnRow.appendChild(focusBtn);
+  if (partner) {
+    const go = el('button', '', `→ Chọn ${role === 'lock' ? 'chìa' : 'ổ'}`);
+    go.type = 'button';
+    go.title = `Chọn đối tác của cặp ở ${where(partner)}`;
+    go.addEventListener('click', () => {
+      state.selection = { c: partner.c, r: partner.r };
       state.keyFocus = keyId;
-      toast(`Đã đặt chìa KeyId ${keyId} ở (${slot}, ${r})`);
       render();
     });
-    btns.appendChild(pairKey);
+    btnRow.appendChild(go);
   }
+  box.appendChild(btnRow);
 
-  box.appendChild(scanWrap);
+  // Whole-pair recolour: every half takes the new KeyId in one undo step —
+  // board cells and every queued Lock / Key / KeyFrog of this KeyId. A KeyFrog
+  // keeps its piece colour and a Lock its dimensions and ID. The commit guard
+  // refuses a KeyId that already carries this role.
+  const recolor = el('div', 'field');
+  recolor.appendChild(el('label', '', 'Đổi màu cả cặp'));
+  const pick = el('select');
+  pick.title = 'Đổi KeyId của cả Lock và chìa (kể cả trong hàng chờ) cùng lúc — một bước hoàn tác';
+  // Colour 0 is not a KeyId: it can never pair, so it is not offered.
+  for (const option of COLORS) {
+    if (Number(option.id) === 0) continue;
+    const item = el('option', '', `${option.name} · ${option.id}`);
+    item.value = String(option.id);
+    if (option.id === keyId) item.selected = true;
+    pick.appendChild(item);
+  }
+  pick.addEventListener('change', () => {
+    const next = Math.trunc(Number(pick.value));
+    if (!Number.isInteger(next) || next <= 0 || next === keyId) { render(); return; }
+    const halves = [...keys, ...group.locks];
+    apply(`Recolor pair KeyId ${keyId} → ${next}`, () => {
+      if (!halves.length && !queued.length) setKeyIdAt(d, c, r, next);
+      for (const half of halves) setKeyIdAt(d, half.c, half.r, next);
+      for (const q of queued) setQueuedKeyIdAt(q.item, q.item.Id, next);
+      syncRawGrid(d);
+    });
+    if (doc() !== d) return;
+    // Point the ring at the KeyId that actually committed, read back from data.
+    const done = keyIdOf(getCell(d, c, r));
+    state.keyFocus = Number.isInteger(done) && done > 0 ? done : null;
+    render();
+  });
+  recolor.appendChild(pick);
+  box.appendChild(recolor);
+
+  // One-click partner in the selected row. Disabled once the opposite role
+  // exists (board or queue), so it can never build a second half.
+  const makeRole = role === 'lock' ? 'key' : 'lock';
+  const { cols } = gridSize(d.grid);
+  let slot = null;
+  for (let cc = 0; cc < cols; cc++) {
+    const cv = cc < d.grid[r].length ? d.grid[r][cc] : TYPE.Empty;
+    if (P.mechanic(cv) === TYPE.Empty && !isLockChild(d, cc, r)) { slot = cc; break; }
+  }
+  const full = total[makeRole] > 0;
+  const make = el('button', 'primary', makeRole === 'key' ? `🗝 Tạo chìa KeyId ${keyId}` : `🔒 Tạo ổ KeyId ${keyId}`);
+  make.type = 'button';
+  make.disabled = full || slot == null;
+  make.title = full
+    ? `KeyId ${keyId} đã có ${makeRole === 'key' ? 'chìa' : 'ổ'} — mỗi màu chỉ một cặp`
+    : slot == null
+      ? `Hàng ${r} không còn ô trống — chọn một ô trống và dùng công cụ trên palette`
+      : `Đặt ${makeRole === 'key' ? 'chìa' : 'ổ'} KeyId ${keyId} vào (${slot}, ${r})`;
+  make.addEventListener('click', () => {
+    if (make.disabled || slot == null) return;
+    apply(`Tạo ${makeRole === 'key' ? 'chìa' : 'ổ'} KeyId ${keyId}`, () => {
+      if (makeRole === 'key') placeTool(d, TOOL_BY_KEY.key, slot, r, keyId, { keyId });
+      else placeLock(d, slot, r, keyId, { width: 1, height: 1 });
+      syncRawGrid(d);
+    });
+    state.keyFocus = keyId;
+    render();
+  });
+  const makeRow = el('div', 'row-btns');
+  makeRow.appendChild(make);
+  box.appendChild(makeRow);
+
+  box.appendChild(el('div', '', '<span class="muted" style="font-size:11px">KeyFrog giữ màu quân riêng, chỉ KeyId ghép cặp. ID và chỗ đặt của Lock sửa trong ô Lock.</span>'));
   return box;
 }
 
