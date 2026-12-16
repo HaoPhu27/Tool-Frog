@@ -2419,6 +2419,24 @@ function placeTool(doc, tool, c, r, color, options = {}) {
     throw new Error(`(${c},${r}) holds ${P.mechanic(prev) === TYPE.Wall ? 'a wall' : `a level marker (${prev})`} — erase it first if that is intended`);
   }
   if (P.mechanic(prev) === tool.type && tool.type > TYPE.FoodHidden) return;
+  // Dropping a wrapper onto a piece must not repaint it: an Ice / Barrel / Lock
+  // keeps whatever piece the cell already held (its type, colour and piece ID),
+  // and a plain piece or another wrapper contributes its original inner piece.
+  // The wrapper itself takes its own defaults or the explicit options.
+  const covered = P.mechanic(prev);
+  const wrapped = P.isWrapper(covered);
+  const plainPiece = covered >= TYPE.Frog && covered <= TYPE.FoodHidden;
+  if (tool.kind === 'wrapper' && (wrapped || plainPiece)) {
+    const piece = wrapped ? P.unpackWrapped(prev) : P.unpackObject(prev);
+    const inner = wrapped ? piece.inner : covered;
+    const v = valueForTool(tool, piece.color, piece.id, doc.raw, { ...options, inner });
+    // Connect only accepts plain or hidden pieces. Keep the ID for the piece
+    // inside the blocker, and remove links that would make export fail.
+    if (plainPiece) pruneGroupsForId(doc, piece.id);
+    setCell(doc, c, r, v);
+    syncRawGrid(doc);
+    return { tool: tool.key, c, r, id: piece.id };
+  }
   if (prev !== TYPE.Empty) {
     if (!P.isPipe(P.mechanic(prev)) && P.mechanic(prev) !== TYPE.ExpandBox) pruneGroupsForId(doc, P.id(prev));
     setCell(doc, c, r, TYPE.Empty);
