@@ -10,7 +10,7 @@ function validateMechanicLevel(raw) {
   if (Number(raw.Version) > 1) errors.push('Version mới hơn schema Unity hiện tại.');
 
   const arrays = {};
-  for (const name of ['DataObjectPipes', 'DataObjectExpandBoxes', 'DataObjectElevators', 'DataObjectCurtains', 'DataObjectBigBoxes', 'DataConnections', 'DataBombWalls']) {
+  for (const name of ['DataObjectPipes', 'DataObjectExpandBoxes', 'DataObjectElevators', 'DataObjectCurtains', 'DataObjectBigBoxes', 'DataConnections', 'DataBombWalls', 'DataObjectWaterFlows']) {
     if (raw[name] != null && (!Array.isArray(raw[name]) || raw[name].some(row => !row || typeof row !== 'object' || Array.isArray(row)))) {
       errors.push(`${name} phải là danh sách object.`);
     }
@@ -159,6 +159,48 @@ function validateMechanicLevel(raw) {
     }
   }
 
+  // WaterFlow: at most one per level, horizontal, normal frogs / foods only.
+  // Direction, Speed and MultiSpacing are Unity defaults when omitted (Right,
+  // 0, 0) and must be plain finite numbers when supplied. MultiSpacing <= 0
+  // means "prefab default", otherwise it must be at least one cell.
+  const flows = arrays.DataObjectWaterFlows;
+  if (flows.length > 1) errors.push(`Level có ${flows.length} dòng chảy (DataObjectWaterFlows), Unity chỉ nhận tối đa 1.`);
+  for (const [i, flow] of flows.entries()) {
+    const label = `Dòng chảy #${flow.ID ?? i + 1}`;
+    if (!Number.isInteger(flow.ID) || flow.ID < 1) errors.push(`${label}: ID phải là số nguyên dương.`);
+    const dir = flow.Direction ?? 3;
+    if (typeof dir !== 'number' || !Number.isFinite(dir) || (dir !== 2 && dir !== 3)) {
+      errors.push(`${label}: Direction ${dir} phải là Left (2) hoặc Right (3) — dòng chảy chỉ chạy ngang.`);
+    }
+    for (const field of ['Speed', 'MultiSpacing']) {
+      const n = flow[field] ?? 0;
+      if (typeof n !== 'number' || !Number.isFinite(n)) errors.push(`${label}: ${field} phải là số hữu hạn.`);
+    }
+    const spacing = flow.MultiSpacing ?? 0;
+    if (typeof spacing === 'number' && Number.isFinite(spacing) && spacing > 0 && spacing < 1) {
+      errors.push(`${label}: MultiSpacing ${spacing} phải >= 1, hoặc <= 0 để dùng mặc định của prefab.`);
+    }
+    if (flow.ListObjects != null && !Array.isArray(flow.ListObjects)) {
+      errors.push(`${label}: ListObjects phải là danh sách.`);
+      continue;
+    }
+    const items = (flow.ListObjects || []).filter(item => item && typeof item === 'object');
+    if (items.length !== (flow.ListObjects || []).length) errors.push(`${label}: có vật chờ sai định dạng.`);
+    if (!items.length) errors.push(`${label}: ListObjects rỗng — cần ít nhất một ếch hoặc thức ăn.`);
+    for (const [j, item] of items.entries()) {
+      const value = item.Id;
+      // `digit` divides by the chunk's place value: the mechanic is the 1s chunk.
+      const type = digit(value, 1);
+      if (!Number.isSafeInteger(value) || value <= 0 || !isPiece(type) || type === 3 || type === 4) {
+        errors.push(`${label}: vật ${j + 1} phải là Frog hoặc Food thường (không ẩn, không bọc) — WaterFlowRules.`);
+        continue;
+      }
+      if (!Number.isInteger(item.Position)) errors.push(`${label}: Position của vật ${j + 1} phải là số nguyên.`);
+      usePieceId(idOf(value, type), `${label}, vật ${j + 1}`);
+      content = true;
+    }
+  }
+
   for (const id of keys) if (!locks.has(id)) errors.push(`Chìa KeyId ${id} chưa có ổ tương ứng.`);
   for (const id of locks) if (!keys.has(id)) errors.push(`Ổ khóa KeyId ${id} chưa có chìa tương ứng.`);
   for (const [i, group] of arrays.DataConnections.entries()) {
@@ -173,7 +215,8 @@ function validateMechanicLevel(raw) {
     if (!Array.isArray(ids)) { errors.push(`Nhóm tường bom ${i + 1}: thiếu ListIDObjects.`); continue; }
     for (const id of ids) if (!bombWalls.has(id)) errors.push(`Nhóm tường bom ${i + 1}: ID ${id} không phải tường bom.`);
   }
-  if (!content && !arrays.DataObjectPipes.length && !arrays.DataObjectElevators.length && !arrays.DataObjectExpandBoxes.length) {
+  if (!content && !arrays.DataObjectPipes.length && !arrays.DataObjectElevators.length && !arrays.DataObjectExpandBoxes.length
+      && !flows.length) {
     errors.push('Level chưa có quân, ống, thang máy hoặc rương.');
   }
   return errors;

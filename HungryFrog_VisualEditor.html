@@ -777,6 +777,40 @@
     border: 1px solid #ffd35c55; pointer-events: none;
   }
   .queue-strip .qs-empty { color: var(--muted); font-size: 10.5px; padding: 3px 4px; }
+  /* ── WaterFlow: horizontal strip of queued pieces above the board ── */
+  /* Sits directly above #boardWrap as a sibling, so the board keeps its own
+     row layout (Elevator underground stays beside the board). */
+  #flowBar {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    width: fit-content; max-width: 100%;
+    margin: 0 auto 8px; padding: 5px 8px; border-radius: 10px;
+    background: linear-gradient(90deg, #0d1c26, #10222c 50%, #0d1c26);
+    border: 1px solid #1f3b4a; cursor: pointer;
+  }
+  #flowBar:hover { border-color: var(--lime2); }
+  #flowBar[hidden] { display: none; }
+  #flowBar .flow-head {
+    display: flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 800;
+    color: #9fd7f5; letter-spacing: .3px; white-space: nowrap;
+  }
+  #flowBar .flow-head .flow-dir { font-size: 15px; color: var(--gold); }
+  #flowBar .flow-head .flow-meta { font-weight: 500; color: var(--muted); }
+  #flowBar .flow-lane {
+    display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0;
+    overflow-x: auto; padding: 2px 4px; border-radius: 8px;
+    background: #0a141a; border: 1px solid #1b2e38;
+  }
+  #flowBar .flow-lane.empty { color: var(--muted); font-size: 10.5px; padding: 5px 8px; }
+  #flowBar .flow-chip {
+    position: relative; flex: 0 0 auto; width: 34px; height: 34px; border-radius: 7px;
+    border: 1px solid #2b4250; background: #12212a; padding: 1px; cursor: pointer;
+  }
+  #flowBar .flow-chip:hover { border-color: var(--gold); }
+  #flowBar .flow-chip img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+  #flowBar .flow-chip .flow-num {
+    position: absolute; left: 0; bottom: 0; font-size: 8px; font-weight: 800;
+    color: #cfe9ff; background: #0b1216cc; border-radius: 0 4px 0 4px; padding: 0 2px;
+  }
 
   /* ── Food balance (2 foods per frog, per colour) ── */
   .bal-row {
@@ -865,6 +899,7 @@
         <button id="btnPickClear">⌫ Clear list</button>
         <button id="btnPickDone" class="primary">✓ Done</button>
       </div>
+      <div id="flowBar" hidden title="Dòng chảy (WaterFlow) — bấm để chỉnh trong Inspector"></div>
       <div id="boardWrap">
         <div id="boardScroll">
           <div id="stageInner">
@@ -881,6 +916,7 @@
       <div id="sideActions">
         <button id="btnRecolorAll" class="compact" aria-haspopup="dialog" aria-expanded="false" title="Đổi toàn bộ quân của một màu sang màu khác (một bước hoàn tác)">🎨 Đổi màu</button>
         <button id="btnColorMix" class="compact" aria-haspopup="dialog" aria-expanded="false" title="Chia lại màu ếch/thức ăn theo bộ màu đã chọn, giữ nguyên tỉ lệ 1 ếch : 2 thức ăn">🔀 Phân phối màu</button>
+        <button id="btnWaterFlow" class="compact" title="Dòng chảy — tạo dòng chảy ngang phía trên bàn (tối đa 1), hoặc mở dòng chảy đang có">🌊 Dòng chảy</button>
       </div>
       <div class="panel-title" style="margin-top:14px">🔍 Thông tin</div>
       <div id="inspector"></div>
@@ -982,7 +1018,7 @@ function validateMechanicLevel(raw) {
   if (Number(raw.Version) > 1) errors.push('Version mới hơn schema Unity hiện tại.');
 
   const arrays = {};
-  for (const name of ['DataObjectPipes', 'DataObjectExpandBoxes', 'DataObjectElevators', 'DataObjectCurtains', 'DataObjectBigBoxes', 'DataConnections', 'DataBombWalls']) {
+  for (const name of ['DataObjectPipes', 'DataObjectExpandBoxes', 'DataObjectElevators', 'DataObjectCurtains', 'DataObjectBigBoxes', 'DataConnections', 'DataBombWalls', 'DataObjectWaterFlows']) {
     if (raw[name] != null && (!Array.isArray(raw[name]) || raw[name].some(row => !row || typeof row !== 'object' || Array.isArray(row)))) {
       errors.push(`${name} phải là danh sách object.`);
     }
@@ -1131,6 +1167,48 @@ function validateMechanicLevel(raw) {
     }
   }
 
+  // WaterFlow: at most one per level, horizontal, normal frogs / foods only.
+  // Direction, Speed and MultiSpacing are Unity defaults when omitted (Right,
+  // 0, 0) and must be plain finite numbers when supplied. MultiSpacing <= 0
+  // means "prefab default", otherwise it must be at least one cell.
+  const flows = arrays.DataObjectWaterFlows;
+  if (flows.length > 1) errors.push(`Level có ${flows.length} dòng chảy (DataObjectWaterFlows), Unity chỉ nhận tối đa 1.`);
+  for (const [i, flow] of flows.entries()) {
+    const label = `Dòng chảy #${flow.ID ?? i + 1}`;
+    if (!Number.isInteger(flow.ID) || flow.ID < 1) errors.push(`${label}: ID phải là số nguyên dương.`);
+    const dir = flow.Direction ?? 3;
+    if (typeof dir !== 'number' || !Number.isFinite(dir) || (dir !== 2 && dir !== 3)) {
+      errors.push(`${label}: Direction ${dir} phải là Left (2) hoặc Right (3) — dòng chảy chỉ chạy ngang.`);
+    }
+    for (const field of ['Speed', 'MultiSpacing']) {
+      const n = flow[field] ?? 0;
+      if (typeof n !== 'number' || !Number.isFinite(n)) errors.push(`${label}: ${field} phải là số hữu hạn.`);
+    }
+    const spacing = flow.MultiSpacing ?? 0;
+    if (typeof spacing === 'number' && Number.isFinite(spacing) && spacing > 0 && spacing < 1) {
+      errors.push(`${label}: MultiSpacing ${spacing} phải >= 1, hoặc <= 0 để dùng mặc định của prefab.`);
+    }
+    if (flow.ListObjects != null && !Array.isArray(flow.ListObjects)) {
+      errors.push(`${label}: ListObjects phải là danh sách.`);
+      continue;
+    }
+    const items = (flow.ListObjects || []).filter(item => item && typeof item === 'object');
+    if (items.length !== (flow.ListObjects || []).length) errors.push(`${label}: có vật chờ sai định dạng.`);
+    if (!items.length) errors.push(`${label}: ListObjects rỗng — cần ít nhất một ếch hoặc thức ăn.`);
+    for (const [j, item] of items.entries()) {
+      const value = item.Id;
+      // `digit` divides by the chunk's place value: the mechanic is the 1s chunk.
+      const type = digit(value, 1);
+      if (!Number.isSafeInteger(value) || value <= 0 || !isPiece(type) || type === 3 || type === 4) {
+        errors.push(`${label}: vật ${j + 1} phải là Frog hoặc Food thường (không ẩn, không bọc) — WaterFlowRules.`);
+        continue;
+      }
+      if (!Number.isInteger(item.Position)) errors.push(`${label}: Position của vật ${j + 1} phải là số nguyên.`);
+      usePieceId(idOf(value, type), `${label}, vật ${j + 1}`);
+      content = true;
+    }
+  }
+
   for (const id of keys) if (!locks.has(id)) errors.push(`Chìa KeyId ${id} chưa có ổ tương ứng.`);
   for (const id of locks) if (!keys.has(id)) errors.push(`Ổ khóa KeyId ${id} chưa có chìa tương ứng.`);
   for (const [i, group] of arrays.DataConnections.entries()) {
@@ -1145,7 +1223,8 @@ function validateMechanicLevel(raw) {
     if (!Array.isArray(ids)) { errors.push(`Nhóm tường bom ${i + 1}: thiếu ListIDObjects.`); continue; }
     for (const id of ids) if (!bombWalls.has(id)) errors.push(`Nhóm tường bom ${i + 1}: ID ${id} không phải tường bom.`);
   }
-  if (!content && !arrays.DataObjectPipes.length && !arrays.DataObjectElevators.length && !arrays.DataObjectExpandBoxes.length) {
+  if (!content && !arrays.DataObjectPipes.length && !arrays.DataObjectElevators.length && !arrays.DataObjectExpandBoxes.length
+      && !flows.length) {
     errors.push('Level chưa có quân, ống, thang máy hoặc rương.');
   }
   return errors;
@@ -1984,6 +2063,7 @@ function collectPieceIds(raw) {
   for (const e of raw.DataObjectElevators || []) for (const q of e.ListObjects || []) note(q.Id);
   for (const b of raw.DataObjectExpandBoxes || []) for (const q of b.ListObjects || []) note(q.Id);
   for (const b of raw.DataObjectBigBoxes || []) for (const q of b.ListObjects || []) note(q.Id);
+  for (const w of raw.DataObjectWaterFlows || []) for (const q of w.ListObjects || []) note(q.Id);
   return used;
 }
 
@@ -2626,6 +2706,7 @@ function recolorAll(doc, from, to) {
   for (const e of doc.raw.DataObjectElevators || []) remapQueued(e.ListObjects);
   for (const b of doc.raw.DataObjectExpandBoxes || []) remapQueued(b.ListObjects);
   for (const b of doc.raw.DataObjectBigBoxes || []) remapQueued(b.ListObjects);
+  for (const w of doc.raw.DataObjectWaterFlows || []) remapQueued(w.ListObjects);
   syncRawGrid(doc);
 }
 
@@ -2969,6 +3050,7 @@ function renderBoard() {
       '<div style="font-size:34px;margin-bottom:8px">🐸</div>' +
       'Open a folder and load a level by ID, or drop <b>Level_*.json</b> files here.' +
       '<div style="margin-top:10px;font-size:12px">Export writes back into the folder\'s own level file.</div></div>';
+    renderWaterFlowBar(d);
     return;
   }
   const { rows, cols } = gridSize(d.grid);
@@ -2995,6 +3077,7 @@ function renderBoard() {
     for (let c = 0; c < cols; c++) row.push(P.mechanic(c < d.grid[r].length ? d.grid[r][c] : TYPE.Empty));
     mech.push(row);
   }
+  renderWaterFlowBar(d);
   const isGrass = (c, r) => r >= 0 && r < rows && c >= 0 && c < cols && mech[r][c] === TYPE.Wall;
 
   for (let r = 0; r < drawRows; r++) {
@@ -3335,7 +3418,7 @@ const FOODS_PER_FROG = 2;
 
 function foodBalance(d) {
   const counts = new Map();
-  const queueKeys = ['DataObjectPipes', 'DataObjectExpandBoxes', 'DataObjectElevators', 'DataObjectBigBoxes'];
+  const queueKeys = ['DataObjectPipes', 'DataObjectExpandBoxes', 'DataObjectElevators', 'DataObjectBigBoxes', 'DataObjectWaterFlows'];
   const slot = (color) => {
     if (!counts.has(color)) counts.set(color, { color, frogs: 0, foods: 0, queuedFrogs: 0, queuedFoods: 0 });
     return counts.get(color);
@@ -3497,13 +3580,150 @@ function renderColorFocusBar(d, cf) {
   host.appendChild(bar);
 }
 
+/* ── WaterFlow (Dòng chảy) ─────────────────────────────────────────
+ * A level holds at most one WaterFlow: a horizontal channel above the board
+ * that loops frog / food pieces along Direction (Left = 2, Right = 3). It has
+ * no cells in DataMapTanks — everything lives in DataObjectWaterFlows[0]:
+ *   { ID, Direction, Speed, MultiSpacing, ListObjects: [{ Position, Id }] }
+ * ListObjects are ordered by Position; Unity refuses anything but a normal
+ * frog or food on the lane (WaterFlowRules). MultiSpacing <= 0 means "use the
+ * prefab default", so 0 is the default the tool writes.
+ *
+ * The flow is edited in the inspector and drawn as a strip above the board.
+ * It is not part of the board grid, so Connect stays board-only. */
+
+const WATER_FLOW_KEY = 'DataObjectWaterFlows';
+const WATER_FLOW_DIRECTIONS = [DIR.Left, DIR.Right];
+const WATER_FLOW_KINDS = [TYPE.Frog, TYPE.Food];
+
+/** The level's WaterFlow record, or null. Reads the authored list only. */
+function waterFlowOf(d) {
+  const list = Array.isArray(d?.raw?.[WATER_FLOW_KEY]) ? d.raw[WATER_FLOW_KEY] : [];
+  return list.find(flow => isPlainObject(flow)) || null;
+}
+
+function waterFlowDir(flow) {
+  const dir = waterFlowField(flow, 'Direction', DIR.Right);
+  return WATER_FLOW_DIRECTIONS.includes(dir) ? dir : DIR.Right;
+}
+
+/** A numeric field Unity stores as float; missing values read as 0. */
+function flowFloat(flow, field) {
+  return waterFlowField(flow, field, 0);
+}
+
+/**
+ * The numeric fields Unity reads with a default: an omitted field is the same
+ * as that default (Speed / MultiSpacing 0, Direction Right). A supplied value
+ * must be a plain finite number — strings are not floats to the serializer.
+ */
+function waterFlowField(flow, field, fallback) {
+  const n = flow?.[field];
+  return typeof n === 'number' && Number.isFinite(n) ? n : fallback;
+}
+
+/** MultiSpacing <= 0 means "prefab default"; a positive value needs a full cell. */
+function waterFlowSpacingOk(spacing) {
+  return spacing <= 0 || spacing >= 1;
+}
+
+/** True when a queued value may ride the lane: a plain Frog / Food. */
+function isWaterFlowPiece(value) {
+  const m = P.mechanic(Number(value));
+  return m === TYPE.Frog || m === TYPE.Food;
+}
+
+/** Queue items of a flow in Position order (ties keep authored order). */
+function waterFlowItems(flow) {
+  return (Array.isArray(flow?.ListObjects) ? flow.ListObjects : [])
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => isPlainObject(item))
+    .sort((a, b) => (Number(a.item.Position) ?? 0) - (Number(b.item.Position) ?? 0) || a.index - b.index)
+    .map(({ item }) => item);
+}
+
+/** Opens (or creates) the level's WaterFlow in the inspector. */
+function openWaterFlow() {
+  const d = doc();
+  if (!d) { toast('Chưa mở level nào.', true); return; }
+  if (!waterFlowOf(d)) {
+    apply('Create WaterFlow', () => {
+      const list = ensureArray(d.raw, WATER_FLOW_KEY);
+      const id = nextListId(list);
+      list.push({ ID: id, Direction: DIR.Right, Speed: 0, MultiSpacing: 0, ListObjects: [] });
+    });
+  }
+  const flow = waterFlowOf(d);
+  if (!flow) return;
+  state.selection = null;
+  state.pick = null;
+  state.connect = null;
+  state.record = { key: WATER_FLOW_KEY, index: d.raw[WATER_FLOW_KEY].indexOf(flow) };
+  toast(`Dòng chảy #${flow.ID} — ${waterFlowItems(flow).length} quân`);
+  render();
+}
+
+/** Swaps a queued piece with its neighbour in Position order. */
+function moveWaterFlowPiece(flow, item, delta) {
+  const ordered = waterFlowItems(flow);
+  const from = ordered.indexOf(item);
+  const to = from + delta;
+  if (from < 0 || to < 0 || to >= ordered.length) return false;
+  ordered.splice(to, 0, ordered.splice(from, 1)[0]);
+  ordered.forEach((entry, i) => { entry.Position = i; });
+  return true;
+}
+
+/** Strip of queued sprites drawn above the board; a click opens the flow. */
+function renderWaterFlowBar(d) {
+  const host = document.getElementById('flowBar');
+  if (!host) return;
+  const flow = waterFlowOf(d);
+  host.hidden = !flow;
+  host.innerHTML = '';
+  if (!flow) return;
+  host.onclick = () => openWaterFlow();
+  const dir = waterFlowDir(flow);
+  const head = el('div', 'flow-head');
+  head.appendChild(el('span', 'flow-dir', DIR_ARROW[dir]));
+  head.appendChild(el('span', '', DIR_NAME[dir]));
+  head.appendChild(el('span', 'flow-meta',
+    `· #${flow.ID} · ${waterFlowItems(flow).length} quân · speed ${flowFloat(flow, 'Speed')} · spacing ${flowFloat(flow, 'MultiSpacing')}`));
+  host.appendChild(head);
+  const lane = el('div', 'flow-lane');
+  const items = waterFlowItems(flow);
+  if (!items.length) {
+    lane.classList.add('empty');
+    lane.textContent = 'Chưa có quân trên dòng chảy — bấm để thêm ếch / thức ăn.';
+  }
+  // Read the lane in travel order: Left runs right-to-left, Right left-to-right.
+  for (const item of dir === DIR.Left ? items.slice().reverse() : items) {
+    const value = Number(item.Id);
+    const piece = innerPiece(value);
+    const chip = el('div', 'flow-chip');
+    chip.title = `${TYPE_NAME[piece.type] ?? '?'} · ${COLORS[piece.color]?.name ?? piece.color}`
+      + ` · Position ${item.Position ?? '—'} · #${P.id(value)}`
+      + (isWaterFlowPiece(value) ? '' : ' · ⚠ không hợp lệ trên dòng chảy');
+    if (!isWaterFlowPiece(value)) chip.style.borderColor = 'var(--danger)';
+    const img = el('img');
+    img.src = piece.isPiece ? pieceArtFor(piece) : ICONS.food;
+    img.alt = '';
+    img.draggable = false;
+    chip.appendChild(img);
+    chip.appendChild(el('span', 'flow-num', String(item.Position ?? '—')));
+    lane.appendChild(chip);
+  }
+  host.appendChild(lane);
+  host.appendChild(el('span', 'flow-meta', '✎ sửa'));
+}
+
 /* ── Colour tools: bulk recolor + palette mix ─────────────────────
  * Both tools only ever rewrite the colour field of pieces that already exist
  * (board cells and the four authored queues). Nothing is placed, deleted or
  * converted; IDs, wrappers, geometry and group memberships stay identical.
  * Every change goes through one `apply()` commit, so Ctrl+Z reverts it whole. */
 
-const QUEUE_KEYS = ['DataObjectPipes', 'DataObjectExpandBoxes', 'DataObjectElevators', 'DataObjectBigBoxes'];
+const QUEUE_KEYS = ['DataObjectPipes', 'DataObjectExpandBoxes', 'DataObjectElevators', 'DataObjectBigBoxes', 'DataObjectWaterFlows'];
 
 function colorInventory(d) {
   const entries = [];
@@ -3835,6 +4055,7 @@ function wireColorTools() {
   const on = (id, fn) => document.getElementById(id)?.addEventListener('click', fn);
   on('btnRecolorAll', openColorModal);
   on('btnColorMix', openSwapModal);
+  on('btnWaterFlow', openWaterFlow);
   on('colorModalClose', closeColorModal);
   on('colorModalCancel', closeColorModal);
   on('swapModalClose', closeSwapModal);
@@ -4374,7 +4595,10 @@ function queueEditor(owner, key = 'ListObjects', mode = 'position', box = null) 
   const panel = el('div', 'queue-editor');
   const d = doc();
   const list = Array.isArray(owner[key]) ? owner[key] : [];
-  const kinds = [TYPE.Frog, TYPE.Food, TYPE.FrogHidden, TYPE.FoodHidden, TYPE.Ice, TYPE.Barrel, TYPE.Lock, TYPE.KeyNormal];
+  // A WaterFlow lane only carries plain frogs and foods (Unity WaterFlowRules),
+  // so its rows offer just those two; every other queue keeps the full set.
+  const kinds = mode === 'flow' ? WATER_FLOW_KINDS.slice()
+    : [TYPE.Frog, TYPE.Food, TYPE.FrogHidden, TYPE.FoodHidden, TYPE.Ice, TYPE.Barrel, TYPE.Lock, TYPE.KeyNormal];
   const dimensions = mode === 'elevator' ? ['Column', 'Order']
     : mode === 'bigbox' ? ['X', 'Y'] : ['Position'];
   const edit = (label, action) => {
@@ -4392,12 +4616,14 @@ function queueEditor(owner, key = 'ListObjects', mode = 'position', box = null) 
   // Each chip draws the piece itself: a KeyFrog shows the frog plus its key
   // badge, and a wrapped piece shows the inner piece plus the wrapper badge.
   // Clicking a chip focuses (and opens) that piece's own fields below.
-  if (mode === 'position') {
+  if (mode === 'position' || mode === 'flow') {
     const ordered = [...list]
       .map((item, index) => ({ item, index }))
       .sort((a, b) => (Number(a.item?.Position) ?? 0) - (Number(b.item?.Position) ?? 0) || a.index - b.index);
     const strip = el('div', 'queue-strip');
-    if (!ordered.length) strip.appendChild(el('span', 'qs-empty', 'Chưa có quân chờ trong ống.'));
+    if (!ordered.length) {
+      strip.appendChild(el('span', 'qs-empty', mode === 'flow' ? 'Chưa có quân trên dòng chảy.' : 'Chưa có quân chờ trong ống.'));
+    }
     for (const { item } of ordered) {
       if (!item || typeof item !== 'object') continue;
       const value = Number(item.Id);
@@ -4464,7 +4690,7 @@ function queueEditor(owner, key = 'ListObjects', mode = 'position', box = null) 
     row.appendChild(summary);
     const updatePiece = (next, nextColor, nextParam, nextInner) =>
       edit('Edit queued piece', () => { item.Id = packed(next, value, nextColor, nextParam, nextInner); });
-    row.appendChild(selectField('Loại quân', kinds.map(kind => TYPE_NAME[kind]), kinds.indexOf(type),
+    row.appendChild(selectField('Loại quân', kinds.map(kind => TYPE_NAME[kind]), Math.max(0, kinds.indexOf(type)),
       i => updatePiece(kinds[i], color, param || 1, inner)));
     row.appendChild(selectField('Màu quân', COLORS.map(c => c.name), color,
       i => updatePiece(type, i, param, inner)));
@@ -4477,11 +4703,30 @@ function queueEditor(owner, key = 'ListObjects', mode = 'position', box = null) 
         param, { min: 1, max: 99 }, n => updatePiece(type, color, n, inner)));
     }
     dimensions.forEach((field, i) => {
-      const max = mode === 'position' ? 2147483647 : i === 0 ? box.ax - 1
+      const max = mode === 'position' || mode === 'flow' ? 2147483647 : i === 0 ? box.ax - 1
         : mode === 'bigbox' ? box.ay - 1 : Math.max(box.ay - 1, item.Order || 0);
       row.appendChild(intField(field, item[field], { min: 0, max }, n =>
         edit('Edit queue position', () => { item[field] = n; })));
     });
+    // WaterFlow: Position is the order along the lane, so reorder in one click.
+    // Reordering renumbers every Position to 0..n-1 in travel order.
+    if (mode === 'flow') {
+      const nav = el('div', 'row-btns');
+      const ordered = waterFlowItems(owner);
+      const at = ordered.indexOf(item);
+      for (const [label, delta, tip] of [['◀', -1, 'Đưa quân lên trước (Position nhỏ hơn)'],
+        ['▶', 1, 'Đưa quân ra sau (Position lớn hơn)']]) {
+        const b = el('button', '', label);
+        b.type = 'button';
+        b.title = tip;
+        b.disabled = at < 0 || at + delta < 0 || at + delta >= ordered.length;
+        b.addEventListener('click', () => {
+          edit('Reorder flow pieces', () => { if (!moveWaterFlowPiece(owner, item, delta)) throw new Error('Không thể đổi thứ tự.'); });
+        });
+        nav.appendChild(b);
+      }
+      row.appendChild(nav);
+    }
     const remove = el('button', 'danger', 'Xóa quân');
     remove.type = 'button';
     remove.addEventListener('click', () => edit('Remove queued piece', queue => queue.splice(index, 1)));
@@ -4492,7 +4737,7 @@ function queueEditor(owner, key = 'ListObjects', mode = 'position', box = null) 
   add.type = 'button';
   add.addEventListener('click', () => edit('Add queued piece', queue => {
     const item = { Id: P.packObject(TYPE.Food, state.color, nextPieceId(d)) };
-    if (mode === 'position') {
+    if (mode === 'position' || mode === 'flow') {
       item.Position = Math.max(-1, ...queue.map(entry => Number(entry.Position) || 0)) + 1;
     } else {
       let slot = null;
@@ -4737,6 +4982,11 @@ function renderMechanicsList() {
     row(`BigBox #${b.ID} · ${b.Arena?.X}×${b.Arena?.Y}`, `${(b.ListObjects || []).length}`,
       focusOverlay('bigbox', b.ID))));
 
+  section('Dòng chảy (WaterFlow)', (raw[WATER_FLOW_KEY] || []).map((w, i) =>
+    row(`WaterFlow #${w.ID} · ${DIR_NAME[waterFlowDir(w)] ?? '?'} · speed ${flowFloat(w, 'Speed')}`
+      + ` · spacing ${flowFloat(w, 'MultiSpacing')}`, `${(w.ListObjects || []).length} quân`,
+      focusRecord(WATER_FLOW_KEY, i))));
+
   section('Liên kết cặp (Connect)', (raw.DataConnections || []).map((c, i) =>
     row(`${isPairRecord('connection', c) ? 'Cặp' : 'Liên kết cũ'} #${i + 1} · ${describeConnection(d, c)}`,
       isPairRecord('connection', c) ? (c.ListIDObjects || []).join(' ↔ ') : `${(c.ListIDObjects || []).length} ID`,
@@ -4752,6 +5002,49 @@ function renderMechanicsList() {
   }
 }
 
+/** Non-queue fields of the WaterFlow record: direction, speed, MultiSpacing. */
+function waterFlowFields(flow) {
+  const box = el('div', '');
+  const setDir = (dir) => apply('Dòng chảy: hướng', () => { flow.Direction = dir; });
+  box.appendChild(selectField(`Hướng · ${DIR_NAME[waterFlowDir(flow)]} (${waterFlowDir(flow)})`,
+    WATER_FLOW_DIRECTIONS.map(dir => `${DIR_ARROW[dir]} ${DIR_NAME[dir]} (${dir})`),
+    WATER_FLOW_DIRECTIONS.indexOf(waterFlowDir(flow)), (i) => { setDir(WATER_FLOW_DIRECTIONS[i]); render(); }));
+  const floatField = (label, field, hint, accept = () => true) => {
+    const wrap = el('div', 'field');
+    wrap.appendChild(el('label', '', label));
+    const inp = el('input');
+    inp.type = 'number'; inp.step = 'any';
+    inp.value = String(flowFloat(flow, field));
+    inp.style.width = '80px';
+    inp.title = hint;
+    inp.addEventListener('change', () => {
+      const n = Number(inp.value);
+      if (inp.value.trim() === '' || !Number.isFinite(n)) {
+        toast(`${label}: cần một số hữu hạn`, true);
+        inp.value = String(flowFloat(flow, field));
+        return;
+      }
+      if (!accept(n)) {
+        toast(hint, true);
+        inp.value = String(flowFloat(flow, field));
+        return;
+      }
+      apply(`Dòng chảy: ${label}`, () => { flow[field] = n; });
+      render();
+    });
+    wrap.appendChild(inp);
+    return wrap;
+  };
+  box.appendChild(floatField('Speed', 'Speed', 'Tốc độ trôi của quân. 0 = theo prefab của Unity.'));
+  box.appendChild(floatField('MultiSpacing', 'MultiSpacing',
+    'Khoảng cách giữa 2 quân = 1 ô × hệ số này. 0 = dùng mặc định của prefab; số dương phải ≥ 1.',
+    waterFlowSpacingOk));
+  box.appendChild(el('div', '', '<span class="muted" style="font-size:11px">'
+    + 'Dòng chảy nằm ngang phía trên bàn, Unity tối đa 1 dòng mỗi level. Chỉ đặt ếch và thức ăn thường '
+    + '(không ẩn, không bọc). Connect chỉ áp dụng cho quân trên bàn.</span>'));
+  return box;
+}
+
 /** Record editor for a list entry that may not have a board cell. */
 function renderRecordCard(d, record) {
   const { key, index } = record;
@@ -4760,7 +5053,9 @@ function renderRecordCard(d, record) {
   if (!entry) return null;
   const card = el('div', 'card');
   const kind = key === 'DataObjectPipes' ? 'Pipe' : key === 'DataObjectExpandBoxes' ? 'ExpandBox'
-    : key === 'DataConnections' ? (isPairRecord('connection', entry) ? 'Cặp nối' : 'Liên kết cũ') : key === 'DataBombWalls' ? 'BombWall group' : key;
+    : key === 'DataConnections' ? (isPairRecord('connection', entry) ? 'Cặp nối' : 'Liên kết cũ')
+      : key === 'DataBombWalls' ? 'BombWall group'
+        : key === WATER_FLOW_KEY ? 'Dòng chảy (WaterFlow)' : key;
   card.appendChild(el('div', 'field', `<label>${kind}</label><span class="val">#${entry.ID ?? index + 1}</span>`));
   if (key === 'DataConnections') {
     card.appendChild(el('div', 'muted', describeConnection(d, entry)));
@@ -4805,6 +5100,9 @@ function renderRecordCard(d, record) {
     card.appendChild(queueEditor(entry, 'ListObjects', 'position'));
   } else if (key === 'DataObjectExpandBoxes') {
     card.appendChild(queueEditor(entry, 'ListObjects', 'position'));
+  } else if (key === WATER_FLOW_KEY) {
+    card.appendChild(waterFlowFields(entry));
+    card.appendChild(queueEditor(entry, 'ListObjects', 'flow'));
   } else if (key === 'DataBombWalls') {
     card.appendChild(groupEditor(d, 'bombwall', index));
   }
@@ -5465,9 +5763,14 @@ function looksLikeLevel(obj) {
   const cols = obj.DataMapTanks[0]?.Values?.length;
   if (!cols || !obj.DataMapTanks.every((row) => Array.isArray(row?.Values) &&
       row.Values.length === cols && row.Values.every(Number.isSafeInteger))) return false;
-  return ['DataObjectPipes', 'DataObjectElevators', 'DataConnections', 'DataObjectCurtains',
+  if (!['DataObjectPipes', 'DataObjectElevators', 'DataConnections', 'DataObjectCurtains',
     'DataObjectExpandBoxes', 'DataBombWalls', 'DataObjectBigBoxes'].every((key) => obj[key] == null ||
-      (Array.isArray(obj[key]) && obj[key].every(isPlainObject)));
+      (Array.isArray(obj[key]) && obj[key].every(isPlainObject)))) return false;
+  // WaterFlow is optional, but every queue the renderer and tools iterate must
+  // be a real array of plain objects (or absent) or imports crash on load.
+  const flows = obj.DataObjectWaterFlows;
+  return flows == null || (Array.isArray(flows) && flows.every(flow => isPlainObject(flow) &&
+    (flow.ListObjects == null || (Array.isArray(flow.ListObjects) && flow.ListObjects.every(isPlainObject)))));
 }
 
 function loadText(text, name) {
@@ -5871,7 +6174,7 @@ async function checkDraftName(directory, id, pending) {
 
 const UNITY_LEVEL_KEYS = ['DataMapTanks', 'IDMap', 'DataObjectPipes', 'DataObjectElevators', 'Version',
   'LevelId', 'DataConnections', 'DataObjectCurtains', 'DataObjectExpandBoxes', 'DataBombWalls',
-  'DataObjectBigBoxes'];
+  'DataObjectBigBoxes', 'DataObjectWaterFlows'];
 const UNITY_OBJECT_KEYS = {
   DataMapTanks: ['Values'],
   DataObjectPipes: ['ID', 'X', 'Y', 'Direction', 'Capacity', 'ListObjects', 'Type'],
@@ -5881,12 +6184,14 @@ const UNITY_OBJECT_KEYS = {
   DataObjectExpandBoxes: ['ID', 'ListObjects'],
   DataBombWalls: ['ListIDObjects'],
   DataObjectBigBoxes: ['ID', 'Position', 'Arena', 'Count', 'ListObjects'],
+  DataObjectWaterFlows: ['ID', 'Direction', 'Speed', 'MultiSpacing', 'ListObjects'],
 };
 const UNITY_LIST_KEYS = {
   DataObjectPipes: ['Position', 'Id'],
   DataObjectExpandBoxes: ['Position', 'Id'],
   DataObjectElevators: ['Column', 'Order', 'Id'],
   DataObjectBigBoxes: ['X', 'Y', 'Id'],
+  DataObjectWaterFlows: ['Position', 'Id'],
 };
 
 function orderUnityKeys(value, order) {
