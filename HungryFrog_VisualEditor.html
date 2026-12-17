@@ -6307,6 +6307,19 @@ function wireBoard() {
   });
 
   board.addEventListener('drop', (e) => {
+    if (state.elevatorDrag) {
+      const from = state.elevatorDrag;
+      state.elevatorDrag = null;
+      e.preventDefault();
+      e.stopPropagation();
+      const pos = cellFromEvent(e);
+      const d = doc();
+      if (!pos || !d) return;
+      apply('Swap elevator ↔ board', () => swapElevatorBoard(d, from.id, from.column, from.order, pos.c, pos.r));
+      state.selection = { c: pos.c, r: pos.r };
+      render();
+      return;
+    }
     if (!state.drag) return;
     e.preventDefault();
     e.stopPropagation();
@@ -7376,6 +7389,36 @@ window.addEventListener('keydown', (e) => {
  * Each elevator renders its own Arena-sized grid to the right of the board. */
 
 /** Queued entries grouped per Column/Order slot; every entry stays as authored. */
+/** Swaps the top piece of an underground slot with a board cell (tầng 1) inside that elevator. */
+function swapElevatorBoard(d, elevId, column, order, c, r) {
+  const obj = (d.raw.DataObjectElevators || []).find(e => Number(e?.ID) === elevId);
+  if (!obj) throw new Error(`Không tìm thấy Elevator #${elevId}.`);
+  const p = obj.Position || {}, a = obj.Arena || {};
+  const px = Number(p.X) || 0, py = Number(p.Y) || 0;
+  if (c < px || c >= px + (Number(a.X) || 0) || r < py || r >= py + (Number(a.Y) || 0)) {
+    throw new Error(`Chỉ thả vào ô thuộc Elevator #${elevId} trên bàn.`);
+  }
+  const v = getCell(d, c, r);
+  const m = P.mechanic(v);
+  if (v !== TYPE.Empty && (isSolidCell(v) || P.isPipe(m) || m === TYPE.ExpandBox || m === TYPE.Lock || isLockChild(d, c, r) || !(P.id(v) > 0))) {
+    throw new Error(`(${c},${r}) không đổi được với quân tầng ngầm.`);
+  }
+  const list = ensureArray(obj, 'ListObjects');
+  const idx = list.findLastIndex(it => isPlainObject(it)
+    && Math.trunc(Number(it.Column)) === column && Math.trunc(Number(it.Order)) === order);
+  const item = idx >= 0 ? list[idx] : null;
+  if (!item && v === TYPE.Empty) return false;
+  if (item) {
+    setCell(d, c, r, Number(item.Id));
+    if (v === TYPE.Empty) list.splice(idx, 1); else item.Id = v;
+  } else {
+    setCell(d, c, r, TYPE.Empty);
+    list.push({ Column: column, Order: order, Id: v });
+  }
+  syncRawGrid(d);
+  return true;
+}
+
 function elevatorLayers(obj) {
   const layers = new Map();
   for (const [index, item] of (obj?.ListObjects || []).entries()) {
@@ -7486,6 +7529,7 @@ function elevatorOverviewCard(obj, active) {
       if (row === h - 1) cell.dataset.floor = '1';
       // Drag a slot onto another slot: swap the two (or move into an empty one).
       cell.addEventListener('dragover', (e) => {
+        if (state.drag?.source === 'cell') { e.preventDefault(); e.stopPropagation(); cell.classList.add('drop'); return; }
         const from = state.elevatorDrag;
         if (!from || from.id !== id || (from.column === column && from.order === order)) return;
         e.preventDefault();
@@ -7494,6 +7538,16 @@ function elevatorOverviewCard(obj, active) {
       });
       cell.addEventListener('dragleave', () => cell.classList.remove('drop'));
       cell.addEventListener('drop', (e) => {
+        if (state.drag?.source === 'cell') {
+          const at = state.drag.from;
+          e.preventDefault();
+          e.stopPropagation();
+          endDrag();
+          const d = doc();
+          apply('Swap board ↔ elevator', () => swapElevatorBoard(d, id, column, order, at.c, at.r));
+          render();
+          return;
+        }
         const from = state.elevatorDrag;
         state.elevatorDrag = null;
         if (!from || from.id !== id || (from.column === column && from.order === order)) return;
