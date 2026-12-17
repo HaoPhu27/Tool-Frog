@@ -7393,11 +7393,6 @@ window.addEventListener('keydown', (e) => {
 function swapElevatorBoard(d, elevId, column, order, c, r) {
   const obj = (d.raw.DataObjectElevators || []).find(e => Number(e?.ID) === elevId);
   if (!obj) throw new Error(`Không tìm thấy Elevator #${elevId}.`);
-  const p = obj.Position || {}, a = obj.Arena || {};
-  const px = Number(p.X) || 0, py = Number(p.Y) || 0;
-  if (c < px || c >= px + (Number(a.X) || 0) || r < py || r >= py + (Number(a.Y) || 0)) {
-    throw new Error(`Chỉ thả vào ô thuộc Elevator #${elevId} trên bàn.`);
-  }
   const v = getCell(d, c, r);
   const m = P.mechanic(v);
   if (v !== TYPE.Empty && (isSolidCell(v) || P.isPipe(m) || m === TYPE.ExpandBox || m === TYPE.Lock || isLockChild(d, c, r) || !(P.id(v) > 0))) {
@@ -7531,7 +7526,7 @@ function elevatorOverviewCard(obj, active) {
       cell.addEventListener('dragover', (e) => {
         if (state.drag?.source === 'cell') { e.preventDefault(); e.stopPropagation(); cell.classList.add('drop'); return; }
         const from = state.elevatorDrag;
-        if (!from || from.id !== id || (from.column === column && from.order === order)) return;
+        if (!from || (from.id === id && from.column === column && from.order === order)) return;
         e.preventDefault();
         e.stopPropagation();
         cell.classList.add('drop');
@@ -7550,9 +7545,27 @@ function elevatorOverviewCard(obj, active) {
         }
         const from = state.elevatorDrag;
         state.elevatorDrag = null;
-        if (!from || from.id !== id || (from.column === column && from.order === order)) return;
+        if (!from || (from.id === id && from.column === column && from.order === order)) return;
         e.preventDefault();
         e.stopPropagation();
+        if (from.id !== id) {
+          // Between two elevators: move the whole slot stacks across.
+          const dd = doc();
+          apply('Swap between elevators', () => {
+            const els = dd.raw.DataObjectElevators || [];
+            const A = els.find(x => Number(x?.ID) === from.id), B = els.find(x => Number(x?.ID) === id);
+            if (!A || !B) throw new Error('Không tìm thấy Elevator.');
+            const at = (o, col, ord) => (o.ListObjects || []).filter(it => isPlainObject(it)
+              && Math.trunc(Number(it.Column)) === col && Math.trunc(Number(it.Order)) === ord);
+            const sa = at(A, from.column, from.order), sb = at(B, column, order);
+            A.ListObjects = (A.ListObjects || []).filter(it => !sa.includes(it));
+            B.ListObjects = (B.ListObjects || []).filter(it => !sb.includes(it));
+            for (const it of sa) { it.Column = column; it.Order = order; B.ListObjects.push(it); }
+            for (const it of sb) { it.Column = from.column; it.Order = from.order; A.ListObjects.push(it); }
+          });
+          render();
+          return;
+        }
         const src = (layers.get(from.column + ',' + from.order)?.entries || []).map(x => x.item);
         const dst = (layers.get(column + ',' + order)?.entries || []).map(x => x.item);
         apply('Swap elevator pieces', () => {
