@@ -201,7 +201,8 @@
   .cell.hover { outline: 2px solid rgba(142, 224, 74, .7); outline-offset: -2px; }
   .cell.drop-ok { outline: 2px dashed var(--lime); outline-offset: -3px; background: radial-gradient(circle, rgba(142,224,74,.18), transparent 70%); }
   .cell.sel { outline: 2px solid var(--gold); outline-offset: -2px; }
-  .cell.marq { box-shadow: inset 0 0 0 2px #6fd3ff; background-color: #6fd3ff22; }
+  .marq-box { position: absolute; inset: -1px; z-index: 20; pointer-events: none; border-radius: 4px;
+    box-shadow: inset 0 0 0 2px #6fd3ff; background: #6fd3ff33; }
   .cell .ico { width: 86%; height: 86%; pointer-events: none; filter: drop-shadow(0 2px 2px rgba(0,0,0,.45)); }
   .cell .lock-ico { position: absolute; right: -3px; bottom: -3px; width: 38%; height: 38%; pointer-events: none; }
   .cell .keytag {
@@ -757,6 +758,8 @@
     position: relative; border-radius: 3px; border: 1px solid #3a4550;
     background: #202730; display: flex; align-items: center; justify-content: center;
   }
+  .ov-cell.drop { box-shadow: 0 0 0 2px #6fd3ff; }
+  .ov-cell[draggable="true"] { cursor: grab; }
   .ov-cell.floor { background: #2a3440; border-color: #4a5b6b; }
   .ov-cell img { width: 82%; height: 82%; border-radius: 3px; pointer-events: none; }
   .ov-cell.overflow { border: 2px dashed #ffd35c; background: #3a2f12; }
@@ -3582,7 +3585,7 @@ function renderBoard() {
       cell.className = 'cell' + (m === TYPE.Lock || covered ? ' lock-part' : '') + (covered ? ' lock-child' : '');
       // A Lock's extra cells route selection and delete to its anchor.
       cell.draggable = state.tool.key !== 'marquee' && !covered && m !== TYPE.Empty && (!isSolidCell(v) || m === TYPE.Wall) && ov?.kind !== 'bigbox';
-      if (inMarquee(c, r)) cell.className += ' marq';
+      if (inMarquee(c, r)) { cell.className += ' marq'; cell.appendChild(el('div', 'marq-box')); }
       cell.dataset.c = c;
       cell.dataset.r = r;
       cell.dataset.tag = `${c},${r}`;
@@ -7481,7 +7484,38 @@ function elevatorOverviewCard(obj, active) {
       cell.style.height = cs + 'px';
       cell.title = `Column ${column} · Order ${order} · board row ${(Number(pos.Y) || 0) + row}`;
       if (row === h - 1) cell.dataset.floor = '1';
+      // Drag a slot onto another slot: swap the two (or move into an empty one).
+      cell.addEventListener('dragover', (e) => {
+        const from = state.elevatorDrag;
+        if (!from || from.id !== id || (from.column === column && from.order === order)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        cell.classList.add('drop');
+      });
+      cell.addEventListener('dragleave', () => cell.classList.remove('drop'));
+      cell.addEventListener('drop', (e) => {
+        const from = state.elevatorDrag;
+        state.elevatorDrag = null;
+        if (!from || from.id !== id || (from.column === column && from.order === order)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const src = (layers.get(from.column + ',' + from.order)?.entries || []).map(x => x.item);
+        const dst = (layers.get(column + ',' + order)?.entries || []).map(x => x.item);
+        apply('Swap elevator pieces', () => {
+          for (const item of src) { item.Column = column; item.Order = order; }
+          for (const item of dst) { item.Column = from.column; item.Order = from.order; }
+        });
+        render();
+      });
       if (layer) {
+        cell.draggable = true;
+        cell.addEventListener('dragstart', (e) => {
+          e.stopPropagation();
+          state.elevatorDrag = { id, column, order };
+          e.dataTransfer.setData('text/plain', 'hf-elevator');
+          e.dataTransfer.effectAllowed = 'move';
+        });
+        cell.addEventListener('dragend', () => { state.elevatorDrag = null; });
         const top = layer.entries[layer.entries.length - 1];
         cell.dataset.has = '1';
         const value = Number(top.item.Id);
