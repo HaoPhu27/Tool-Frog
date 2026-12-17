@@ -201,6 +201,7 @@
   .cell.hover { outline: 2px solid rgba(142, 224, 74, .7); outline-offset: -2px; }
   .cell.drop-ok { outline: 2px dashed var(--lime); outline-offset: -3px; background: radial-gradient(circle, rgba(142,224,74,.18), transparent 70%); }
   .cell.sel { outline: 2px solid var(--gold); outline-offset: -2px; }
+  .cell.marq { box-shadow: inset 0 0 0 2px #6fd3ff; background-color: #6fd3ff22; }
   .cell .ico { width: 86%; height: 86%; pointer-events: none; filter: drop-shadow(0 2px 2px rgba(0,0,0,.45)); }
   .cell .lock-ico { position: absolute; right: -3px; bottom: -3px; width: 38%; height: 38%; pointer-events: none; }
   .cell .keytag {
@@ -788,6 +789,7 @@
     display: flex; flex-direction: column; align-items: center; gap: 1px;
   }
   .queue-strip .qs:hover { border-color: var(--lime2); }
+  .queue-strip .qs.drop { border-color: #6fd3ff; box-shadow: 0 0 0 2px #6fd3ff55; }
   .queue-strip .qs.active { border-color: var(--gold); box-shadow: 0 0 0 2px #ffd35c44; }
   .queue-strip .qs img { width: 30px; height: 30px; object-fit: contain; pointer-events: none; }
   .queue-strip .qs .qs-pos {
@@ -882,6 +884,7 @@
     <button id="btnRedo" title="Redo (Ctrl+Y)">↷ Redo</button>
     <button id="btnReveal" title="Hiện quân ẩn — hiện loại và màu thật của ếch/thức ăn ẩn thay vì dấu ?">👁 Hiện quân ẩn</button>
     <button id="btnExport" class="primary" title="Write the edited level back into its source file (Ctrl+S)">💾 Export</button>
+    <button id="btnExportNew" title="Lưu bản sao level hiện tại thành Level_&lt;ID mới&gt;.json trong thư mục đang mở">📄 Export new ID</button>
   </header>
 
   <div id="main">
@@ -1758,6 +1761,7 @@ const ICONS = {
 
 const BASIC_TOOLS = [
   { key: 'select', label: 'Select', icon: svgData(SVG_HEAD('#29223c', '<path d="M18 11L48 34L34 36L28 50Z" fill="#eadcff"/>')) },
+  { key: 'marquee', label: 'Vùng chọn', icon: svgData(SVG_HEAD('#29223c', '<rect x="12" y="14" width="40" height="34" rx="3" fill="none" stroke="#9fe6ff" stroke-width="4" stroke-dasharray="7 5"/>')) },
   { key: 'frog', label: 'Frog', icon: ICONS.frog, color: true, kind: 'object', type: TYPE.Frog },
   { key: 'food', label: 'Food', icon: ICONS.food, color: true, kind: 'object', type: TYPE.Food },
   { key: 'frogHidden', label: 'Frog?', icon: ICONS.frogHidden, color: true, kind: 'object', type: TYPE.FrogHidden },
@@ -3062,7 +3066,7 @@ function moveCell(doc, from, to) {
   const a = getCell(doc, from.c, from.r);
   const b = getCell(doc, to.c, to.r);
   if (P.mechanic(a) === TYPE.Empty) return false;
-  if (isSolidCell(b)) throw new Error(`(${to.c},${to.r}) holds ${P.mechanic(b) === TYPE.Wall ? 'a wall' : 'a level marker'} — it cannot be swapped`);
+  if (isSolidCell(b) && P.mechanic(b) !== TYPE.Wall) throw new Error(`(${to.c},${to.r}) holds a level marker — it cannot be swapped`);
   // Locks travel with their footprint: refuse a move onto reserved cells or
   // over another part of the board; the swap partner may only be an empty cell.
   if (isLockChild(doc, to.c, to.r)) throw new Error(`(${to.c},${to.r}) is part of a Lock — it cannot be swapped`);
@@ -3209,6 +3213,7 @@ function renderPalettes() {
       el.title = t.label + (t.color ? ' (uses selected color)' : '')
         + (t.kind === 'region' ? ' — place on board, edit size/contents in the inspector' : '')
         + (t.key === 'connect' ? ' — click two frog/food cells to link them as one pair' : '')
+        + (t.key === 'marquee' ? ' — kéo để bôi đen vùng, Ctrl+C copy, Ctrl+V dán (cùng level hoặc level khác), Delete xóa vùng' : '')
         + (t.kind === 'lock' ? ' — standalone path blocker, no piece inside; the swatch is its KeyId, size chosen below' : '')
         + (t.kind === 'group' && t.key !== 'connect' ? ' — click cells on the board to build a new group' : '');
       const icon = mechanicArt(t.key) || (t.type === TYPE.Frog || t.type === TYPE.Food ? pieceImage(t.type, state.color) : t.icon);
@@ -3576,7 +3581,8 @@ function renderBoard() {
       const cell = document.createElement('div');
       cell.className = 'cell' + (m === TYPE.Lock || covered ? ' lock-part' : '') + (covered ? ' lock-child' : '');
       // A Lock's extra cells route selection and delete to its anchor.
-      cell.draggable = !covered && m !== TYPE.Empty && !isSolidCell(v) && ov?.kind !== 'bigbox';
+      cell.draggable = state.tool.key !== 'marquee' && !covered && m !== TYPE.Empty && (!isSolidCell(v) || m === TYPE.Wall) && ov?.kind !== 'bigbox';
+      if (inMarquee(c, r)) cell.className += ' marq';
       cell.dataset.c = c;
       cell.dataset.r = r;
       cell.dataset.tag = `${c},${r}`;
@@ -5233,6 +5239,37 @@ function queueEditor(owner, key = 'ListObjects', mode = 'position', box = null) 
     if (!ordered.length) {
       strip.appendChild(el('span', 'qs-empty', mode === 'flow' ? 'Chưa có quân trên dòng chảy.' : 'Chưa có quân chờ trong ống.'));
     }
+    // Drag one chip onto another to swap the two pieces' order (Position).
+    const bindSwap = (chip, item) => {
+      chip.draggable = true;
+      chip.title += ' · kéo thả lên quân khác để đổi chỗ';
+      chip.addEventListener('dragstart', e => {
+        e.stopPropagation();
+        state.queueDrag = item;
+        e.dataTransfer.setData('text/plain', 'hf-queue');
+        e.dataTransfer.effectAllowed = 'move';
+      });
+      chip.addEventListener('dragend', () => { state.queueDrag = null; });
+      chip.addEventListener('dragover', e => {
+        if (!state.queueDrag || state.queueDrag === item) return;
+        e.preventDefault();
+        e.stopPropagation();
+        chip.classList.add('drop');
+      });
+      chip.addEventListener('dragleave', () => chip.classList.remove('drop'));
+      chip.addEventListener('drop', e => {
+        const from = state.queueDrag;
+        state.queueDrag = null;
+        if (!from || from === item) return;
+        e.preventDefault();
+        e.stopPropagation();
+        edit('Swap queued pieces', () => {
+          const a = from.Position, b = item.Position;
+          if (a === b) { const t = from.Id; from.Id = item.Id; item.Id = t; return; }
+          from.Position = b; item.Position = a;
+        });
+      });
+    };
     for (const { item } of ordered) {
       if (!item || typeof item !== 'object') continue;
       const value = Number(item.Id);
@@ -5247,6 +5284,7 @@ function queueEditor(owner, key = 'ListObjects', mode = 'position', box = null) 
           + (piece.wrap ? ` · trong ${TYPE_NAME[piece.wrap]}` : '')
           + (piece.keyId != null ? ` · KeyId ${piece.keyId}` : '')
           + ` · Position ${item.Position ?? '—'} · #${P.id(value)}`;
+      bindSwap(chip, item);
       const img = el('img');
       img.src = queuedLock ? (mechanicArt('lock') || ICONS.locked) : piece.isPiece ? pieceArtFor(piece) : ICONS.food;
       img.alt = '';
@@ -6050,6 +6088,7 @@ function updateButtons() {
   document.getElementById('btnRedo').disabled = !d || d.future.length === 0;
   const btn = document.getElementById('btnExport');
   btn.disabled = !d || exportInProgress;
+  document.getElementById('btnExportNew').disabled = !d || exportInProgress;
   btn.title = d && !d.handle
     ? (d.draft
       ? (d.destination || folderHandle
@@ -6114,10 +6153,36 @@ function wireBoard() {
   window.addEventListener('pointerup', finish);
   window.addEventListener('pointercancel', finish);
 
+  // Marquee tool: press-drag to select a rectangle of cells.
+  board.addEventListener('mousedown', (e) => {
+    if (state.tool.key !== 'marquee' || e.button !== 0) return;
+    const pos = cellFromEvent(e);
+    if (!pos || !doc()) return;
+    e.preventDefault();
+    state.marqueeDrag = pos;
+    state.marquee = { c0: pos.c, r0: pos.r, c1: pos.c, r1: pos.r };
+    renderBoard();
+  });
+  board.addEventListener('mouseover', (e) => {
+    if (!state.marqueeDrag) return;
+    const pos = cellFromEvent(e);
+    if (!pos) return;
+    const a = state.marqueeDrag;
+    state.marquee = { c0: Math.min(a.c, pos.c), r0: Math.min(a.r, pos.r), c1: Math.max(a.c, pos.c), r1: Math.max(a.r, pos.r) };
+    renderBoard();
+  });
+  window.addEventListener('mouseup', () => {
+    if (!state.marqueeDrag) return;
+    state.marqueeDrag = null;
+    const m = state.marquee;
+    if (m) toast(`Đã chọn vùng ${m.c1 - m.c0 + 1}×${m.r1 - m.r0 + 1} — Ctrl+C để copy, Ctrl+V để dán`);
+  });
+
   board.addEventListener('click', (e) => {
     if (e.button === 2) return; // handled by contextmenu
     const pos = cellFromEvent(e);
     if (!pos || !doc()) return;
+    if (state.tool.key === 'marquee') return;
     const d = doc();
     if (state.pick) { pickCell(pos.c, pos.r); return; }
     const picked = e.target.closest?.('[data-target-part]');
@@ -6215,7 +6280,7 @@ function wireBoard() {
     const d = doc();
     if (!pos || !d) { e.preventDefault(); return; }
     const v = getCell(d, pos.c, pos.r);
-    if (isLockChild(d, pos.c, pos.r) || isSolidCell(v) || v === TYPE.Empty || overlayAt(d, pos.c, pos.r)?.kind === 'bigbox') { e.preventDefault(); return; }
+    if (isLockChild(d, pos.c, pos.r) || (isSolidCell(v) && P.mechanic(v) !== TYPE.Wall) || v === TYPE.Empty || overlayAt(d, pos.c, pos.r)?.kind === 'bigbox') { e.preventDefault(); return; }
     state.drag = { source: 'cell', from: pos, value: v };
     e.dataTransfer.setData('text/plain', 'hf-cell');
     e.dataTransfer.effectAllowed = 'copyMove';
@@ -7026,6 +7091,179 @@ async function exportDoc() {
   }
 }
 
+/* ── Region copy / paste (marquee tool) ───────────────────────────
+ * Ctrl+C stores the selected rectangle (cell values plus the pipe / expand-box
+ * records behind them) in memory and localStorage, so it pastes into the same
+ * level or into another open level / tab. Ctrl+V writes it with its top-left
+ * at the selected cell (or marquee corner); every pasted piece gets a new ID.
+ * Connect / BombWall groups are not copied. */
+const CLIP_KEY = 'hf-cell-clipboard';
+let cellClip = null;
+
+function inMarquee(c, r) {
+  const m = state.marquee;
+  return Boolean(m) && c >= m.c0 && c <= m.c1 && r >= m.r0 && r <= m.r1;
+}
+
+function cellClipboard() {
+  if (cellClip) return cellClip;
+  try { cellClip = JSON.parse(localStorage.getItem(CLIP_KEY) || 'null'); } catch { cellClip = null; }
+  return cellClip;
+}
+
+function copyMarquee(d) {
+  const m = state.marquee;
+  const { rows, cols } = gridSize(d.grid);
+  const cells = [];
+  const records = {};
+  for (let r = m.r0; r <= Math.min(m.r1, rows - 1); r++) {
+    for (let c = m.c0; c <= Math.min(m.c1, cols - 1); c++) {
+      if (isLockChild(d, c, r)) continue;
+      const v = getCell(d, c, r);
+      const type = P.mechanic(v);
+      if (type === TYPE.Lock) {
+        const size = P.lockSize(v);
+        if (size && (c + size.w - 1 > m.c1 || r + size.h - 1 > m.r1)) continue; // Lock not fully inside
+      }
+      cells.push({ dc: c - m.c0, dr: r - m.r0, v });
+      const key = P.isPipe(type) ? 'DataObjectPipes' : type === TYPE.ExpandBox ? 'DataObjectExpandBoxes' : null;
+      if (key) {
+        const rec = d.raw[key]?.find(row => row.ID === P.id(v));
+        if (rec) records[`${key}:${P.id(v)}`] = clone(rec);
+      }
+    }
+  }
+  cellClip = { w: m.c1 - m.c0 + 1, h: m.r1 - m.r0 + 1, cells, records };
+  try { localStorage.setItem(CLIP_KEY, JSON.stringify(cellClip)); } catch { /* memory copy still works */ }
+  toast(`Đã copy vùng ${cellClip.w}×${cellClip.h}`);
+  return true;
+}
+
+function clearMarquee(d) {
+  const m = state.marquee;
+  const { rows, cols } = gridSize(d.grid);
+  let changed = false;
+  for (let r = m.r0; r <= Math.min(m.r1, rows - 1); r++) {
+    for (let c = m.c0; c <= Math.min(m.c1, cols - 1); c++) {
+      const at = isLockChild(d, c, r) ? lockAnchorAt(d, c, r) : { c, r };
+      if (at && eraseCell(d, at.c, at.r)) changed = true;
+      if (getCell(d, c, r) === TYPE.Wall) { setCell(d, c, r, TYPE.Empty); changed = true; }
+    }
+  }
+  syncRawGrid(d);
+  return changed;
+}
+
+function pasteClipboard(d) {
+  const clip = cellClipboard();
+  const at = state.marquee ? { c: state.marquee.c0, r: state.marquee.r0 }
+    : state.selection && !state.selection.overlay ? { c: state.selection.c, r: state.selection.r } : null;
+  if (!at) { toast('Chọn ô (hoặc bôi đen vùng) để dán.', true); return; }
+  const { rows, cols } = gridSize(d.grid);
+  let skipped = 0;
+  apply('Paste region', () => {
+    // Clear the destination first so pasted Locks see a free footprint.
+    for (const { dc, dr } of clip.cells) {
+      const c = at.c + dc, r = at.r + dr;
+      if (c >= cols || r >= rows) continue;
+      const anchor = isLockChild(d, c, r) ? lockAnchorAt(d, c, r) : { c, r };
+      if (anchor) eraseCell(d, anchor.c, anchor.r);
+      if (getCell(d, c, r) === TYPE.Wall) setCell(d, c, r, TYPE.Empty);
+    }
+    syncRawGrid(d);
+    for (const { dc, dr, v } of clip.cells) {
+      const c = at.c + dc, r = at.r + dr;
+      if (c >= cols || r >= rows) { if (v !== TYPE.Empty) skipped++; continue; }
+      const type = P.mechanic(v);
+      if (type === TYPE.Empty) continue;
+      if (isSolidCell(v)) { setCell(d, c, r, v); continue; }
+      if (type === TYPE.Lock) {
+        const size = P.lockSize(v);
+        if (size && lockFootprintBlocker(d, c, r, size.w, size.h)) { skipped++; continue; }
+        setCell(d, c, r, P.withId(v, nextPieceId(d)));
+        syncRawGrid(d);
+        continue;
+      }
+      const copy = cloneCellValue(d, v);
+      const m = P.mechanic(copy);
+      if (P.isPipe(m) || m === TYPE.ExpandBox) {
+        const key = P.isPipe(m) ? 'DataObjectPipes' : 'DataObjectExpandBoxes';
+        const src = clip.records[`${key}:${P.id(v)}`];
+        const record = src ? clone(src) : {};
+        record.ID = P.id(copy);
+        record.ListObjects = [];
+        if (P.isPipe(m)) {
+          const pipe = P.unpackPipe(copy);
+          Object.assign(record, { X: c, Y: r, Direction: pipe.dir, Type: Number(pipe.glass), Capacity: record.Capacity ?? 0 });
+        }
+        ensureArray(d.raw, key).push(record);
+        setCell(d, c, r, copy);
+        syncRawGrid(d);
+        for (const item of src?.ListObjects || []) {
+          record.ListObjects.push({ ...clone(item), Id: P.withId(item.Id, nextPieceId(d)) });
+        }
+        continue;
+      }
+      setCell(d, c, r, copy);
+      syncRawGrid(d);
+    }
+    syncRawGrid(d);
+    return true;
+  });
+  state.marquee = { c0: at.c, r0: at.r, c1: Math.min(cols - 1, at.c + clip.w - 1), r1: Math.min(rows - 1, at.r + clip.h - 1) };
+  toast(`Đã dán vùng ${clip.w}×${clip.h}` + (skipped ? ` · bỏ qua ${skipped} ô (ngoài bàn / Lock vướng)` : ''), Boolean(skipped));
+  render();
+}
+
+/** Saves a copy of the open level as Level_<new id>.json; the open doc stays as is. */
+async function exportNewId() {
+  const d = doc();
+  if (!d || exportInProgress) return;
+  if (!canWrite) {
+    showModal('Cần Chrome hoặc Edge', 'Export new ID cần quyền ghi thư mục (File System Access).');
+    return;
+  }
+  const blocker = exportBlockers(d);
+  if (blocker) {
+    const [title, ...rest] = blocker.split('\n');
+    showModal(title, rest.join('\n'));
+    toast(`Export bị chặn: ${title}`, true);
+    return;
+  }
+  const answer = window.prompt('Lưu bản sao level với ID mới (Level_<ID>.json):', '');
+  if (answer === null) return;
+  const id = Number(String(answer).trim());
+  if (!Number.isSafeInteger(id) || id <= 0 || id > INT32_MAX) { toast('ID không hợp lệ.', true); return; }
+  const raw = { ...clone(d.raw), LevelId: id };
+  const text = toUnityJson(raw);
+  let writable;
+  exportInProgress = true;
+  updateButtons();
+  try {
+    const directory = folderHandle || d.destination
+      || await window.showDirectoryPicker({ ...WRITE_MODE, id: 'hungryfrog-levels' });
+    if (await directory.requestPermission(WRITE_MODE) !== 'granted') throw new Error(`Chưa có quyền ghi vào ${directory.name}.`);
+    await checkDraftName(directory, id, null);
+    const target = `${directory.name}/${levelFileName(id)}`;
+    if (!window.confirm(`Tạo file mới ${target}?`)) { setLevelStatus('Đã hủy export'); return; }
+    const handle = await directory.getFileHandle(levelFileName(id), { create: true });
+    if ((await (await handle.getFile()).text()) !== '') throw new Error('File đích đã có nội dung.');
+    writable = await handle.createWritable();
+    await writable.write(text);
+    await writable.close();
+    writable = null;
+    if (folderHandle && (folderHandle === directory || await directory.isSameEntry(folderHandle).catch(() => false))) folderIndex.set(id, handle);
+    setLevelStatus(`Đã tạo ${target}`);
+    toast(`Đã tạo ${handle.name} (bản đang mở không đổi)`);
+  } catch (error) {
+    if (writable) await writable.abort().catch(() => {});
+    if (error.name !== 'AbortError') { setLevelStatus(`Export thất bại: ${error.message}`, true); toast(error.message, true); }
+  } finally {
+    exportInProgress = false;
+    updateButtons();
+  }
+}
+
 /* ── 16. Keyboard ───────────────────────────────────────────────── */
 
 window.addEventListener('keydown', (e) => {
@@ -7062,6 +7300,19 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (!d) return;
+  if (mod && e.key.toLowerCase() === 'c' && state.marquee) { e.preventDefault(); copyMarquee(d); return; }
+  if (mod && e.key.toLowerCase() === 'x' && state.marquee) {
+    e.preventDefault();
+    if (copyMarquee(d)) { apply('Cut region', () => clearMarquee(d)); render(); }
+    return;
+  }
+  if (mod && e.key.toLowerCase() === 'v' && cellClipboard()) { e.preventDefault(); pasteClipboard(d); return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && state.marquee && state.tool.key === 'marquee') {
+    e.preventDefault();
+    apply('Delete region', () => clearMarquee(d));
+    render();
+    return;
+  }
   if (e.key === 'Delete' || e.key === 'Backspace') {
     if (state.selection && !state.selection.overlay) {
       e.preventDefault();
@@ -7073,6 +7324,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Escape') {
     if (state.resize) { cancelResizeDrag(); return; }
+    if (state.marquee) { state.marquee = null; render(); return; }
     if (clearPendingConnect()) { state.selection = null; render(); return; }
     if (state.pick) { endPick(false); return; }
     // Drop the colour-pair highlight first, so one Esc clears the highlight and
@@ -7359,6 +7611,7 @@ function boot() {
     if (d && redo(d)) { clearPendingConnect(); state.selection = null; state.dimsDraft = null; render(); }
   });
   document.getElementById('btnExport').addEventListener('click', exportDoc);
+  document.getElementById('btnExportNew').addEventListener('click', exportNewId);
   const revealBtn = document.getElementById('btnReveal');
   revealBtn.addEventListener('click', () => {
     state.reveal = !state.reveal;
