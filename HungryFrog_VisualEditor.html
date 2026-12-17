@@ -1767,8 +1767,7 @@ const BASIC_TOOLS = [
   { key: 'marquee', label: 'Vùng chọn', icon: svgData(SVG_HEAD('#29223c', '<rect x="12" y="14" width="40" height="34" rx="3" fill="none" stroke="#9fe6ff" stroke-width="4" stroke-dasharray="7 5"/>')) },
   { key: 'frog', label: 'Frog', icon: ICONS.frog, color: true, kind: 'object', type: TYPE.Frog },
   { key: 'food', label: 'Food', icon: ICONS.food, color: true, kind: 'object', type: TYPE.Food },
-  { key: 'frogHidden', label: 'Frog?', icon: ICONS.frogHidden, color: true, kind: 'object', type: TYPE.FrogHidden },
-  { key: 'foodHidden', label: 'Food?', icon: ICONS.foodHidden, color: true, kind: 'object', type: TYPE.FoodHidden },
+  { key: 'hidden', label: 'Hidden', icon: ICONS.frogHidden, color: false, kind: 'hidden' },
   { key: 'wall', label: 'Wall', icon: ICONS.wall, color: false, kind: 'plain', type: TYPE.Wall },
   { key: 'empty', label: 'Empty', icon: svgData(SVG_HEAD('#0f1822', '<rect x="12" y="12" width="40" height="40" rx="9" fill="#132a34" stroke="#2c5c7a" stroke-width="2" stroke-dasharray="5 3"/>', '')), color: false, kind: 'plain', type: TYPE.Empty },
 ];
@@ -2922,6 +2921,18 @@ function placeTool(doc, tool, c, r, color, options = {}) {
     return placeLock(doc, c, r, color, options);
   }
   const prev = getCell(doc, c, r);
+  // Hidden: click a plain frog / food to hide it (or a hidden one to reveal it).
+  // Type flips, colour and ID stay; nothing is placed on other cells.
+  if (tool.kind === 'hidden') {
+    const flip = { [TYPE.Frog]: TYPE.FrogHidden, [TYPE.Food]: TYPE.FoodHidden,
+      [TYPE.FrogHidden]: TYPE.Frog, [TYPE.FoodHidden]: TYPE.Food }[P.mechanic(prev)];
+    if (flip === undefined || isLockChild(doc, c, r)) {
+      throw new Error(`(${c},${r}) không phải ếch / thức ăn thường — Hidden chỉ áp dụng cho quân không có mechanic.`);
+    }
+    setCell(doc, c, r, P.packObject(flip, P.color(prev), P.id(prev)));
+    syncRawGrid(doc);
+    return true;
+  }
   if (tool.kind === 'key' && prev !== TYPE.Empty) throw new Error('Ô đặt Key phải để trống.');
   // One key opens one Lock: a KeyId that already has a Lock still gets its key,
   // and a KeyId with neither starts a half pair. A KeyId that already has its
@@ -3216,6 +3227,7 @@ function renderPalettes() {
       el.title = t.label + (t.color ? ' (uses selected color)' : '')
         + (t.kind === 'region' ? ' — place on board, edit size/contents in the inspector' : '')
         + (t.key === 'connect' ? ' — click two frog/food cells to link them as one pair' : '')
+        + (t.key === 'hidden' ? ' — bấm vào ếch / thức ăn thường để ẩn, bấm lại để hiện' : '')
         + (t.key === 'marquee' ? ' — kéo để bôi đen vùng, Ctrl+C copy, Ctrl+V dán (cùng level hoặc level khác), Delete xóa vùng' : '')
         + (t.kind === 'lock' ? ' — standalone path blocker, no piece inside; the swatch is its KeyId, size chosen below' : '')
         + (t.kind === 'group' && t.key !== 'connect' ? ' — click cells on the board to build a new group' : '');
@@ -6499,8 +6511,7 @@ function pickFromCell(v) {
   else if (m === TYPE.GlassPipe) key = 'glassPipe';
   else if (m === TYPE.Frog) key = 'frog';
   else if (m === TYPE.Food) key = 'food';
-  else if (m === TYPE.FrogHidden) key = 'frogHidden';
-  else if (m === TYPE.FoodHidden) key = 'foodHidden';
+  else if (m === TYPE.FrogHidden || m === TYPE.FoodHidden) key = 'hidden';
   else if (m === TYPE.Ice) key = 'ice';
   else if (m === TYPE.Barrel) key = 'barrel';
   else if (m === TYPE.Lock) key = 'lock';
