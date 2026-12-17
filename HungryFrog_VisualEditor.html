@@ -201,6 +201,7 @@
   .cell.hover { outline: 2px solid rgba(142, 224, 74, .7); outline-offset: -2px; }
   .cell.drop-ok { outline: 2px dashed var(--lime); outline-offset: -3px; background: radial-gradient(circle, rgba(142,224,74,.18), transparent 70%); }
   .cell.sel { outline: 2px solid var(--gold); outline-offset: -2px; }
+  body.quick-paint #board .cell { cursor: crosshair; }
   .marq-box { position: absolute; inset: -1px; z-index: 20; pointer-events: none; border-radius: 4px;
     box-shadow: inset 0 0 0 2px #6fd3ff; background: #6fd3ff33; }
   .cell .ico { width: 86%; height: 86%; pointer-events: none; filter: drop-shadow(0 2px 2px rgba(0,0,0,.45)); }
@@ -1767,6 +1768,7 @@ const BASIC_TOOLS = [
   { key: 'marquee', label: 'Vùng chọn', icon: svgData(SVG_HEAD('#29223c', '<rect x="12" y="14" width="40" height="34" rx="3" fill="none" stroke="#9fe6ff" stroke-width="4" stroke-dasharray="7 5"/>')) },
   { key: 'frog', label: 'Frog', icon: ICONS.frog, color: true, kind: 'object', type: TYPE.Frog },
   { key: 'food', label: 'Food', icon: ICONS.food, color: true, kind: 'object', type: TYPE.Food },
+  { key: 'paint', label: 'Tô màu', icon: svgData(SVG_HEAD('#29223c', '<path d="M14 44L36 22L44 30L22 52Z" fill="#ffd35c"/><path d="M38 20L44 14L52 22L46 28Z" fill="#eadcff"/><circle cx="16" cy="50" r="5" fill="#ff5a8a"/>')), color: true, kind: 'paint' },
   { key: 'hidden', label: 'Hidden', icon: ICONS.frogHidden, color: false, kind: 'hidden' },
   { key: 'wall', label: 'Wall', icon: ICONS.wall, color: false, kind: 'plain', type: TYPE.Wall },
   { key: 'empty', label: 'Empty', icon: svgData(SVG_HEAD('#0f1822', '<rect x="12" y="12" width="40" height="40" rx="9" fill="#132a34" stroke="#2c5c7a" stroke-width="2" stroke-dasharray="5 3"/>', '')), color: false, kind: 'plain', type: TYPE.Empty },
@@ -2921,6 +2923,11 @@ function placeTool(doc, tool, c, r, color, options = {}) {
     return placeLock(doc, c, r, color, options);
   }
   const prev = getCell(doc, c, r);
+  // Paint: recolour the frog / food at the cell with the chosen swatch.
+  if (tool.kind === 'paint') {
+    if (!innerPiece(prev).isPiece || isLockChild(doc, c, r)) throw new Error(`(${c},${r}) không phải ếch / thức ăn — không tô màu được.`);
+    return recolorCell(doc, c, r, color);
+  }
   // Hidden: click a plain frog / food to hide it (or a hidden one to reveal it).
   // Type flips, colour and ID stay; nothing is placed on other cells.
   if (tool.kind === 'hidden') {
@@ -3227,6 +3234,7 @@ function renderPalettes() {
       el.title = t.label + (t.color ? ' (uses selected color)' : '')
         + (t.kind === 'region' ? ' — place on board, edit size/contents in the inspector' : '')
         + (t.key === 'connect' ? ' — click two frog/food cells to link them as one pair' : '')
+        + (t.key === 'paint' ? ' — chọn màu ở bảng màu rồi bấm vào ếch / thức ăn. Ở Select: giữ Ctrl + bấm để tô nhanh' : '')
         + (t.key === 'hidden' ? ' — bấm vào ếch / thức ăn thường để ẩn, bấm lại để hiện' : '')
         + (t.key === 'marquee' ? ' — kéo để bôi đen vùng, Ctrl+C copy, Ctrl+V dán (cùng level hoặc level khác), Delete xóa vùng' : '')
         + (t.kind === 'lock' ? ' — standalone path blocker, no piece inside; the swatch is its KeyId, size chosen below' : '')
@@ -6221,7 +6229,8 @@ function wireBoard() {
     }
     const ov = overlayAt(d, pos.c, pos.r);
     // Click with a region tool = place a region anchored at this cell.
-    if (picked && (!e.altKey || picked.dataset.targetPart === 'connection')) {
+    const paintNow = state.tool.kind === 'paint' || (state.tool.key === 'select' && (e.ctrlKey || e.metaKey));
+    if (picked && !paintNow && (!e.altKey || picked.dataset.targetPart === 'connection')) {
       const part = picked.dataset.targetPart;
       if (part === 'region' && ov) state.selection = { overlay: ov.kind, id: Number(ov.obj.ID) };
       // A Lock badge opens the Lock card directly: use it to move or size it.
@@ -6255,7 +6264,8 @@ function wireBoard() {
       return;
     }
     state.selection = { c: pos.c, r: pos.r };
-    const tool = state.tool;
+    // Select + held Ctrl = quick paint with the current swatch.
+    const tool = state.tool.key === 'select' && (e.ctrlKey || e.metaKey) ? TOOL_BY_KEY.paint : state.tool;
     // Plain Select click on a frog/food lights its whole colour group, which is
     // how the player pairs them. Painting tools must not disturb that view.
     if (tool && tool.key === 'select') toggleColorFocus(d, pos.c, pos.r);
@@ -7389,6 +7399,14 @@ window.addEventListener('keydown', (e) => {
     render();
   }
 });
+
+// Visual cue while Ctrl turns Select into quick paint.
+for (const t of ['keydown', 'keyup']) {
+  window.addEventListener(t, (e) => {
+    document.body.classList.toggle('quick-paint', (e.ctrlKey || e.metaKey) && state.tool.key === 'select');
+  });
+}
+window.addEventListener('blur', () => document.body.classList.remove('quick-paint'));
 
 /* ── 17. Boot ───────────────────────────────────────────────────── */
 
