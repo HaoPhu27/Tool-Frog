@@ -7398,6 +7398,10 @@ function swapElevatorBoard(d, elevId, column, order, c, r) {
   if (v !== TYPE.Empty && (isSolidCell(v) || P.isPipe(m) || m === TYPE.ExpandBox || m === TYPE.Lock || isLockChild(d, c, r) || !(P.id(v) > 0))) {
     throw new Error(`(${c},${r}) không đổi được với quân tầng ngầm.`);
   }
+  if (v !== TYPE.Empty && groupAcceptsValue('connection', v)
+    && (d.raw.DataConnections || []).some(g => groupMemberIds(g).some(x => Number(x) === P.id(v)))) {
+    throw new Error(`(${c},${r}) đang thuộc cặp Connect — không thể đưa xuống Elevator.`);
+  }
   const list = ensureArray(obj, 'ListObjects');
   const idx = list.findLastIndex(it => isPlainObject(it)
     && Math.trunc(Number(it.Column)) === column && Math.trunc(Number(it.Order)) === order);
