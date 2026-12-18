@@ -822,32 +822,33 @@
   #flowBar {
     display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
     width: fit-content; max-width: 100%;
-    margin: 0 auto 8px; padding: 5px 8px; border-radius: 10px;
+    margin: 0 auto 10px; padding: 8px 10px; border-radius: 12px;
     background: linear-gradient(90deg, #0d1c26, #10222c 50%, #0d1c26);
     border: 1px solid #1f3b4a; cursor: pointer;
   }
   #flowBar:hover { border-color: var(--lime2); }
   #flowBar[hidden] { display: none; }
   #flowBar .flow-head {
-    display: flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 800;
+    display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 800;
     color: #9fd7f5; letter-spacing: .3px; white-space: nowrap;
   }
   #flowBar .flow-head .flow-dir { font-size: 15px; color: var(--gold); }
   #flowBar .flow-head .flow-meta { font-weight: 500; color: var(--muted); }
   #flowBar .flow-lane {
-    display: flex; align-items: center; gap: 4px; flex: 1 1 auto; min-width: 0;
-    overflow-x: auto; padding: 2px 4px; border-radius: 8px;
+    display: flex; align-items: center; gap: 5px; flex: 1 1 auto; min-width: 60px; min-height: 56px;
+    overflow-x: auto; padding: 3px 5px; border-radius: 9px;
     background: #0a141a; border: 1px solid #1b2e38;
   }
   #flowBar .flow-lane.empty { color: var(--muted); font-size: 10.5px; padding: 5px 8px; }
   #flowBar .flow-chip {
-    position: relative; flex: 0 0 auto; width: 34px; height: 34px; border-radius: 7px;
+    position: relative; flex: 0 0 auto; width: 50px; height: 50px; border-radius: 8px;
     border: 1px solid #2b4250; background: #12212a; padding: 1px; cursor: pointer;
   }
-  #flowBar .flow-chip:hover { border-color: var(--gold); }
+  #flowBar .flow-chip:hover { border-color: var(--gold); cursor: grab; }
+  #flowBar .flow-chip.drop, #flowBar .flow-lane.drop { box-shadow: 0 0 0 2px #6fd3ff; }
   #flowBar .flow-chip img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
   #flowBar .flow-chip .flow-num {
-    position: absolute; left: 0; bottom: 0; font-size: 8px; font-weight: 800;
+    position: absolute; left: 0; bottom: 0; font-size: 10px; font-weight: 800;
     color: #cfe9ff; background: #0b1216cc; border-radius: 0 4px 0 4px; padding: 0 2px;
   }
 
@@ -4221,6 +4222,31 @@ function moveWaterFlowPiece(flow, item, delta) {
   return true;
 }
 
+/** Swaps a flow piece with a board cell (empty side = move). `item` null = append the board piece. */
+function swapFlowBoard(d, item, c, r) {
+  const flow = waterFlowOf(d);
+  if (!flow) throw new Error('Level chưa có dòng chảy.');
+  const v = getCell(d, c, r);
+  if (v !== TYPE.Empty) {
+    if (isLockChild(d, c, r) || !isWaterFlowPiece(v)) throw new Error(`(${c},${r}): dòng chảy chỉ nhận ếch / thức ăn thường.`);
+    if ((d.raw.DataConnections || []).some(g => groupMemberIds(g).some(x => Number(x) === P.id(v)))) {
+      throw new Error(`(${c},${r}) đang thuộc cặp Connect — không thể đưa lên dòng chảy.`);
+    }
+  }
+  const list = ensureArray(flow, 'ListObjects');
+  if (item) {
+    setCell(d, c, r, Number(item.Id));
+    if (v === TYPE.Empty) list.splice(list.indexOf(item), 1); else item.Id = v;
+  } else {
+    if (v === TYPE.Empty) return false;
+    list.push({ Position: list.length, Id: v });
+    setCell(d, c, r, TYPE.Empty);
+  }
+  waterFlowItems(flow).forEach((entry, i) => { entry.Position = i; });
+  syncRawGrid(d);
+  return true;
+}
+
 /** Strip of queued sprites drawn above the board; a click opens the flow. */
 function renderWaterFlowBar(d) {
   const host = document.getElementById('flowBar');
@@ -4252,6 +4278,33 @@ function renderWaterFlowBar(d) {
       + ` · Position ${item.Position ?? '—'} · #${P.id(value)}`
       + (isWaterFlowPiece(value) ? '' : ' · ⚠ không hợp lệ trên dòng chảy');
     if (!isWaterFlowPiece(value)) chip.style.borderColor = 'var(--danger)';
+    // Drag: chip ↔ chip reorders, chip ↔ board cell swaps.
+    chip.draggable = true;
+    chip.addEventListener('dragstart', (e) => {
+      e.stopPropagation();
+      state.flowDrag = item;
+      e.dataTransfer.setData('text/plain', 'hf-flow');
+      e.dataTransfer.effectAllowed = 'move';
+      const ico = el('img'); ico.src = piece.isPiece ? pieceArtFor(piece) : ICONS.food;
+      setGhost(ico.src, e.clientX, e.clientY);
+    });
+    chip.addEventListener('dragend', () => { state.flowDrag = null; endDrag(); });
+    chip.addEventListener('dragover', (e) => {
+      if (state.flowDrag === item || (!state.flowDrag && state.drag?.source !== 'cell')) return;
+      e.preventDefault(); e.stopPropagation(); chip.classList.add('drop');
+    });
+    chip.addEventListener('dragleave', () => chip.classList.remove('drop'));
+    chip.addEventListener('drop', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const from = state.flowDrag, cellDrag = state.drag?.source === 'cell' ? state.drag.from : null;
+      state.flowDrag = null; endDrag();
+      if (from && from !== item) {
+        apply('Swap flow pieces', () => { const a = from.Position; from.Position = item.Position; item.Position = a; });
+      } else if (cellDrag) {
+        apply('Board → flow', () => swapFlowBoard(d, item, cellDrag.c, cellDrag.r));
+      }
+      render();
+    });
     const img = el('img');
     img.src = piece.isPiece ? pieceArtFor(piece) : ICONS.food;
     img.alt = '';
@@ -4260,6 +4313,19 @@ function renderWaterFlowBar(d) {
     chip.appendChild(el('span', 'flow-num', String(item.Position ?? '—')));
     lane.appendChild(chip);
   }
+  // Dropping a board piece on the lane (not on a chip) appends it to the flow.
+  lane.addEventListener('dragover', (e) => {
+    if (state.drag?.source !== 'cell') return;
+    e.preventDefault(); lane.classList.add('drop');
+  });
+  lane.addEventListener('dragleave', () => lane.classList.remove('drop'));
+  lane.addEventListener('drop', (e) => {
+    if (state.drag?.source !== 'cell') return;
+    e.preventDefault(); e.stopPropagation();
+    const from = state.drag.from; endDrag();
+    apply('Board → flow', () => swapFlowBoard(d, null, from.c, from.r));
+    render();
+  });
   host.appendChild(lane);
   host.appendChild(el('span', 'flow-meta', '✎ sửa'));
 }
@@ -6347,6 +6413,18 @@ function wireBoard() {
   });
 
   board.addEventListener('drop', (e) => {
+    if (state.flowDrag) {
+      const item = state.flowDrag;
+      state.flowDrag = null;
+      e.preventDefault(); e.stopPropagation();
+      endDrag();
+      const pos = cellFromEvent(e), d = doc();
+      if (!pos || !d) return;
+      apply('Flow → board', () => swapFlowBoard(d, item, pos.c, pos.r));
+      state.selection = { c: pos.c, r: pos.r };
+      render();
+      return;
+    }
     if (state.elevatorDrag) {
       const from = state.elevatorDrag;
       state.elevatorDrag = null;
