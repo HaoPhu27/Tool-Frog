@@ -488,6 +488,12 @@
     color: #edf2f6;
     opacity: .9;
   }
+  .hid-color {
+    position: absolute; z-index: 4; right: 3px; bottom: 3px;
+    width: clamp(10px, calc(var(--cs) * .26), 18px); aspect-ratio: 1; border-radius: 50%;
+    border: 2px solid #fff; box-shadow: 0 0 0 1px #000a, 0 1px 3px #0008; pointer-events: none;
+  }
+  .cell.hid { box-shadow: inset 0 0 0 2px var(--hid), 0 2px 4px rgba(0,0,0,.35); }
   .food-mark {
     display: grid; place-items: center;
     position: absolute; z-index: 3; bottom: 2px; right: 2px;
@@ -3619,6 +3625,18 @@ function renderBoard() {
           : `(${c},${r}) — ${TYPE_NAME[m] ?? 'Unknown'}${m > 0 || m === -1 ? ' · value ' + v : ''}`;
       if (m === TYPE.Wall) cell.classList.add('wall');
       if (m === TYPE.Empty) cell.classList.add('empty');
+      // Hidden pieces (also inside Ice / Barrel): a swatch of the real colour.
+      const hp = innerPiece(v);
+      if (!covered && hp.isPiece && (hp.type === TYPE.FrogHidden || hp.type === TYPE.FoodHidden)) {
+        const dot = document.createElement('span');
+        dot.className = 'hid-color';
+        dot.style.background = COLORS[hp.color]?.hex || '#888';
+        dot.setAttribute('aria-hidden', 'true');
+        cell.appendChild(dot);
+        cell.style.setProperty('--hid', COLORS[hp.color]?.hex || '#888');
+        cell.classList.add('hid');
+        cell.title += ` · ẩn: ${hp.type === TYPE.FrogHidden ? 'Frog' : 'Food'} ${COLORS[hp.color]?.name ?? hp.color}`;
+      }
       if (m === TYPE.Food) {
         const mark = document.createElement('span');
         mark.className = 'food-mark';
